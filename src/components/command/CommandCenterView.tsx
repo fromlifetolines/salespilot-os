@@ -476,7 +476,7 @@ export function CommandCenterView({
           <button
             type="button"
             onClick={() => setLinePreviewOpen(true)}
-            className="sp-btn-secondary"
+            className="sp-btn-secondary min-h-[44px] md:min-h-[36px]"
           >
             <Smartphone className="h-3.5 w-3.5" />
             老闆手機 LINE 核准預覽
@@ -484,14 +484,19 @@ export function CommandCenterView({
 
           <button
             type="button"
-            disabled={simRunning}
+            disabled={simRunning || killSwitchActive}
             onClick={handleRunSimulateLead}
-            className="sp-btn-primary disabled:opacity-60"
+            className="sp-btn-primary min-h-[44px] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
           >
             {simRunning ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 進線處理中...
+              </>
+            ) : killSwitchActive ? (
+              <>
+                <Lock className="h-3.5 w-3.5" />
+                模擬新潛客進線（已煞車）
               </>
             ) : (
               <>
@@ -639,19 +644,33 @@ export function CommandCenterView({
           </div>
 
           {killSwitchActive && (
-            <div className="mt-3 flex items-center gap-2 rounded-sm border border-semantic-error-border bg-semantic-error-bg px-3 py-2 text-[12px] font-medium text-semantic-error">
+            <div
+              role="alert"
+              className="mt-3 flex items-center gap-2 rounded-sm border border-semantic-error-border bg-semantic-error-bg px-3 py-2 text-[12px] font-medium text-semantic-error"
+            >
               <ShieldAlert className="h-4 w-4 shrink-0" />
-              全局 Kill Switch 啟動中，所有「批准送出」動作已鎖定，請先於頂部解除。
+              全系統已緊急煞車，所有對外發送已暫停（「模擬新進線」與「批准送出」已鎖定）。
             </div>
           )}
 
           {visibleApprovals.length === 0 ? (
-            <div className="mt-4 rounded-md border border-dashed border-hairline-strong bg-surface-1 p-8 text-center">
-              <CheckCircle2 className="mx-auto h-6 w-6 text-semantic-success" />
-              <p className="mt-2 text-[13px] font-medium text-ink">目前待審批佇列已清空</p>
-              <p className="mt-1 text-[12px] text-ink-muted">
-                可點擊右上角「模擬新潛客進線」或切換至「全部」檢視歷史審批紀錄。
+            <div className="mt-4 rounded-md border border-dashed border-hairline-strong bg-surface-1 px-5 py-8 text-center">
+              <CheckCircle2 className="mx-auto h-7 w-7 text-semantic-success" />
+              <p className="mt-2.5 text-[15px] font-semibold text-ink">
+                本週業務草稿已全數處理完畢
               </p>
+              <p className="mt-1 text-[12px] text-ink-muted">
+                目前無待審批項目。您可以模擬一筆新客戶進線，或切換至「全部」檢視歷史審批紀錄。
+              </p>
+              <button
+                type="button"
+                disabled={simRunning || killSwitchActive}
+                onClick={handleRunSimulateLead}
+                className="sp-btn-primary mt-4 min-h-[44px] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                模擬一筆新進線
+              </button>
             </div>
           ) : (
             <div className="mt-3 space-y-3">
@@ -866,9 +885,14 @@ export function CommandCenterView({
                             e.stopPropagation();
                             handleApproveTask(task);
                           }}
-                          className="sp-btn-primary h-[32px] px-3 text-[12px] disabled:cursor-not-allowed disabled:opacity-40"
+                          className="sp-btn-primary min-h-[44px] px-3 text-[12px] disabled:cursor-not-allowed disabled:opacity-40 md:h-[32px] md:min-h-0"
                         >
-                          {isHardLocked ? (
+                          {killSwitchActive ? (
+                            <>
+                              <Lock className="h-3.5 w-3.5" />
+                              批准送出（緊急煞車中）
+                            </>
+                          ) : isHardLocked ? (
                             <>
                               <Lock className="h-3.5 w-3.5" />
                               批准送出（法規硬鎖）
@@ -887,7 +911,7 @@ export function CommandCenterView({
                             e.stopPropagation();
                             handleStartEdit(task);
                           }}
-                          className="sp-btn-secondary h-[32px] px-2.5 text-[12px]"
+                          className="sp-btn-secondary min-h-[44px] px-3 text-[12px] md:h-[32px] md:min-h-0 md:px-2.5"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                           微調 (E)
@@ -899,7 +923,7 @@ export function CommandCenterView({
                             e.stopPropagation();
                             handleHandoffTask(task.id);
                           }}
-                          className="sp-btn-secondary h-[32px] px-2.5 text-[12px]"
+                          className="sp-btn-secondary min-h-[44px] px-3 text-[12px] md:h-[32px] md:min-h-0 md:px-2.5"
                         >
                           <UserRoundCheck className="h-3.5 w-3.5" />
                           轉真人 (H)
@@ -911,7 +935,7 @@ export function CommandCenterView({
                             e.stopPropagation();
                             handleRejectTask(task.id);
                           }}
-                          className="sp-btn-danger h-[32px] px-2.5 text-[12px]"
+                          className="sp-btn-danger min-h-[44px] px-3 text-[12px] md:h-[32px] md:min-h-0 md:px-2.5"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           駁回 (X)

@@ -215,7 +215,7 @@ export function BrainIngestPanel({
         <div
           role="tablist"
           aria-label="資料匯入方式"
-          className="inline-flex w-fit shrink-0 flex-nowrap rounded-sm border border-hairline bg-surface-1 p-0.5"
+          className="inline-flex max-w-full shrink-0 flex-nowrap overflow-x-auto rounded-sm border border-hairline bg-surface-1 p-0.5"
         >
           <button
             type="button"

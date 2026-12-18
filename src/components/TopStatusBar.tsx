@@ -26,10 +26,10 @@ export function TopStatusBar({
       }`}
     >
       {/* Left: Brand mark + Multi-Tenant Switcher */}
-      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-3">
         <a
           href="#/brain"
-          className="flex shrink-0 items-center gap-2 rounded-sm text-ink no-underline"
+          className="flex min-h-[44px] shrink-0 items-center gap-2 rounded-sm text-ink no-underline sm:min-h-0"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-primary text-[11px] font-semibold tracking-tight text-on-primary mono-metric">
             SP
@@ -46,7 +46,7 @@ export function TopStatusBar({
 
         <span className="hidden h-5 w-px bg-hairline sm:inline-block" aria-hidden="true" />
 
-        <div className="relative flex min-w-0 items-center">
+        <div className="relative flex min-w-0 flex-1 items-center sm:flex-initial">
           <Building2
             className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
             aria-hidden="true"
@@ -58,7 +58,7 @@ export function TopStatusBar({
             id="tenant-switcher"
             value={activeTenant.id}
             onChange={(e) => onSelectTenant(e.target.value)}
-            className="h-[32px] w-[188px] cursor-pointer truncate whitespace-nowrap rounded-sm border border-hairline-strong bg-surface-1 pl-8 pr-7 text-[13px] font-medium leading-[30px] text-ink transition-colors hover:bg-surface-2 sm:w-[216px] [appearance:none] [-webkit-appearance:none]"
+            className="h-[36px] w-full min-w-0 max-w-[190px] cursor-pointer truncate whitespace-nowrap rounded-sm border border-hairline-strong bg-surface-1 pl-8 pr-7 text-[13px] font-medium leading-[34px] text-ink transition-colors hover:bg-surface-2 sm:h-[32px] sm:w-[216px] sm:max-w-none sm:leading-[30px] [appearance:none] [-webkit-appearance:none]"
           >
             {tenants.map((tenant) => (
               <option key={tenant.id} value={tenant.id}>
@@ -121,9 +121,9 @@ export function TopStatusBar({
         </div>
       </div>
 
-      {/* Right: Physical Tactile Toggle Global Kill Switch (44px x 24px) */}
-      <div className="flex shrink-0 items-center gap-2.5">
-        <div className="hidden items-center gap-1.5 text-right sm:flex">
+      {/* Right: Physical Tactile Toggle Global Kill Switch (44px x 24px with >=44px mobile touch area) */}
+      <div className="flex shrink-0 items-center gap-2">
+        <div className="flex items-center gap-1 text-right">
           <ShieldAlert
             className={`h-3.5 w-3.5 ${
               killSwitchActive ? 'text-semantic-error' : 'text-ink-subtle'
@@ -131,11 +131,12 @@ export function TopStatusBar({
             aria-hidden="true"
           />
           <span
-            className={`text-[12px] font-medium ${
+            className={`text-[11px] font-medium sm:text-[12px] ${
               killSwitchActive ? 'text-semantic-error' : 'text-ink-muted'
             }`}
           >
-            全局 Kill Switch
+            <span className="sm:hidden">煞車</span>
+            <span className="hidden sm:inline">全局 Kill Switch</span>
           </span>
         </div>
 
@@ -145,18 +146,22 @@ export function TopStatusBar({
           aria-checked={killSwitchActive}
           aria-label={killSwitchActive ? '解除全局 Kill Switch' : '啟動全局 Kill Switch'}
           onClick={onRequestToggleKillSwitch}
-          className={`relative inline-flex h-[24px] w-[44px] shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-            killSwitchActive
-              ? 'border-semantic-error bg-semantic-error'
-              : 'border-hairline-strong bg-surface-2 hover:bg-hairline'
-          }`}
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center sm:min-h-0 sm:min-w-0"
         >
           <span
             aria-hidden="true"
-            className={`inline-block h-[18px] w-[18px] rounded-full bg-canvas transition-transform ${
-              killSwitchActive ? 'translate-x-[22px]' : 'translate-x-[2px]'
+            className={`relative inline-flex h-[24px] w-[44px] items-center rounded-full border transition-colors ${
+              killSwitchActive
+                ? 'border-semantic-error bg-semantic-error'
+                : 'border-hairline-strong bg-surface-2 hover:bg-hairline'
             }`}
-          />
+          >
+            <span
+              className={`inline-block h-[18px] w-[18px] rounded-full bg-canvas transition-transform ${
+                killSwitchActive ? 'translate-x-[22px]' : 'translate-x-[2px]'
+              }`}
+            />
+          </span>
         </button>
       </div>
     </header>

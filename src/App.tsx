@@ -258,15 +258,15 @@ export function App() {
       {store.globalKillSwitch && (
         <div
           role="alert"
-          className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-semantic-error-border bg-semantic-error-bg px-4 py-2.5 text-[13px] text-semantic-error"
+          className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-semantic-error-border bg-semantic-error-bg px-3 py-2.5 text-[13px] text-semantic-error sm:px-4"
         >
-          <div className="flex items-center gap-2 font-medium">
-            <AlertOctagon className="h-4 w-4 shrink-0" />
+          <div className="flex min-w-0 items-start gap-2 font-medium sm:items-center">
+            <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" />
             <span>
-              全局 Kill Switch 已啟動：全站 A01–A05 對外 LINE 回覆、Email 培育與自動排程已全面凍結。
+              全系統已緊急煞車，所有對外發送已暫停（A01–A05 LINE 回覆、Email 培育與新進線模擬均已鎖定）。
             </span>
             {store.killSwitchTriggeredAt && (
-              <span className="mono-metric hidden text-[12px] sm:inline">
+              <span className="mono-metric hidden text-[12px] lg:inline">
                 （觸發時間：{store.killSwitchTriggeredAt}）
               </span>
             )}
@@ -274,7 +274,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setKillDialogOpen(true)}
-            className="h-[30px] rounded-sm border border-semantic-error-border bg-canvas px-3 text-[12px] font-semibold text-semantic-error transition-colors hover:bg-semantic-error hover:text-canvas"
+            className="min-h-[44px] shrink-0 rounded-sm border border-semantic-error-border bg-canvas px-3 text-[12px] font-semibold text-semantic-error transition-colors hover:bg-semantic-error hover:text-canvas md:h-[30px] md:min-h-0"
           >
             確認解除煞車
           </button>
@@ -335,9 +335,8 @@ export function App() {
 
       <MobileBottomNav
         activeTab={activeTab}
-        killSwitchActive={store.globalKillSwitch}
+        pendingApprovalsCount={pendingApprovalsCount}
         onNavigate={navigate}
-        onRequestToggleKillSwitch={() => setKillDialogOpen(true)}
       />
 
       <KillSwitchDialog
