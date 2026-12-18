@@ -1,0 +1,4 @@
+project_id = "lemhagnywgpcwywxfwqw"
+
+[functions.generate-ad-copy]
+verify_jwt = true

@@ -549,6 +549,11 @@ export function App() {
           <AdArsenalView
             bundle={activeBundle}
             isLiveMode={isLiveMode}
+            onInvokeEdgeFunction={
+              supabaseClient
+                ? (fn, body) => supabaseClient.invokeFunction(fn, body)
+                : undefined
+            }
             onSaveCampaign={handleSaveAdCampaign}
             onDeleteCampaign={handleDeleteAdCampaign}
           />
@@ -579,7 +584,7 @@ export function App() {
   return (
     <div
       className={`flex min-h-[100dvh] flex-col bg-surface-1 text-ink ${
-        effectiveKillSwitch ? 'ring-2 ring-inset ring-semantic-error' : ''
+        effectiveKillSwitch ? 'border border-semantic-error' : ''
       }`}
     >
       <TopStatusBar
@@ -625,7 +630,7 @@ export function App() {
       {effectiveKillSwitch && (
         <div
           role="alert"
-          className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-semantic-error-border bg-semantic-error-bg px-4 py-2.5 text-[13px] text-semantic-error"
+          className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-semantic-error-border bg-semantic-error-bg px-4 py-3 text-[13px] text-semantic-error"
         >
           <div className="flex min-w-0 items-center gap-2 font-medium">
             <AlertOctagon className="h-4 w-4 shrink-0" />

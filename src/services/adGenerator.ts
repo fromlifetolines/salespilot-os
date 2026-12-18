@@ -16,10 +16,15 @@ export interface GeneratedAdVariant {
 }
 
 export interface AdGenerationResult {
-  engineMode: 'make_gemini' | 'structured_local';
+  engineMode: 'supabase_gemini' | 'make_gemini' | 'structured_local';
   engineNote: string;
   variants: GeneratedAdVariant[];
 }
+
+export type EdgeFunctionInvoker = (
+  functionName: string,
+  body: Record<string, unknown>,
+) => Promise<{ ok: boolean; data?: unknown; error?: string; httpStatus?: number }>;
 
 export const AD_PLATFORM_META: Record<
   AdPlatform,
@@ -74,6 +79,35 @@ function pickCta(platform: AdPlatform, goal: AdGoal): { a: string; b: string; c:
   };
 }
 
+function normalizeRemoteVariants(
+  rawVariants: Array<Partial<GeneratedAdVariant>>,
+  defaultNote: string,
+): GeneratedAdVariant[] {
+  return rawVariants.slice(0, 3).map((v, idx) => {
+    const fallbackAngle: AdAngleType =
+      idx === 0 ? 'pain_point' : idx === 1 ? 'contrarian' : 'social_proof';
+    const fallbackLabel =
+      idx === 0
+        ? '切角 A｜痛點直擊型'
+        : idx === 1
+          ? '切角 B｜反常識破框型'
+          : '切角 C｜情境見證型';
+    return {
+      angle:
+        v.angle === 'pain_point' ||
+        v.angle === 'contrarian' ||
+        v.angle === 'social_proof'
+          ? v.angle
+          : fallbackAngle,
+      angleLabel: String(v.angleLabel ?? fallbackLabel).trim(),
+      structureNote: String(v.structureNote ?? defaultNote).trim(),
+      headline: String(v.headline ?? '').trim(),
+      body: String(v.body ?? '').trim(),
+      cta: String(v.cta ?? '立即洽詢').trim(),
+    };
+  });
+}
+
 function buildStructuredVariants(params: {
   tenant: Tenant;
   brain: CompanyBrain;
@@ -103,7 +137,6 @@ function buildStructuredVariants(params: {
   const ctas = pickCta(platform, goal);
 
   const isGoogle = platform === 'google_search';
-
   const cleanSentence = (text: string) => text.trim().replace(/[。！!]+$/, '');
   const painClean = cleanSentence(painQuote).replace(/^(擔心|怕|最怕)/, '');
   const objectionClean = cleanSentence(objectionAnswer);
@@ -158,23 +191,63 @@ export async function generateAdVariants(params: {
   platform: AdPlatform;
   goal: AdGoal;
   offerLine: string;
+  invokeEdgeFunction?: EdgeFunctionInvoker;
 }): Promise<AdGenerationResult> {
-  const webhookUrl = getMakeAdGenWebhookUrl();
+  const requestBody: Record<string, unknown> = {
+    tenant_key: params.tenant.tenantKey ?? params.tenant.id,
+    brand_name: params.tenant.name,
+    platform: AD_PLATFORM_META[params.platform].label,
+    goal: AD_GOAL_LABELS[params.goal],
+    offer: params.offerLine.trim(),
+    positioning: params.brain.positioning,
+    summary: params.brain.summary,
+    pricing_rules: params.brain.quoteHandoffRedline.aiQuotableRange,
+    forbidden_words: params.brain.brandVoice.forbiddenWords,
+  };
 
+  let fallbackReason: string | null = null;
+
+  // 1. Primary path (LIVE mode): Supabase Edge Function `generate-ad-copy`
+  if (params.invokeEdgeFunction) {
+    const edgeRes = await params.invokeEdgeFunction('generate-ad-copy', requestBody);
+    const edgeData = edgeRes.data as {
+      ok?: boolean;
+      variants?: Array<Partial<GeneratedAdVariant>>;
+      error?: string;
+    } | null;
+
+    if (
+      edgeRes.ok &&
+      edgeData &&
+      Array.isArray(edgeData.variants) &&
+      edgeData.variants.length >= 3
+    ) {
+      return {
+        engineMode: 'supabase_gemini',
+        engineNote:
+          '已透過 Supabase Edge Function（generate-ad-copy／Gemini 3.5 Flash Lite）深度生成 3 組差異化切角。',
+        variants: normalizeRemoteVariants(
+          edgeData.variants,
+          '由 Supabase Edge Function 代理 Gemini 深度生成',
+        ),
+      };
+    }
+
+    fallbackReason =
+      edgeRes.error ??
+      edgeData?.error ??
+      'Supabase Edge Function 尚未部署或暫無回應';
+  }
+
+  // 2. Secondary optional fallback: Make #3 Webhook if explicitly configured
+  const webhookUrl = getMakeAdGenWebhookUrl();
   if (webhookUrl) {
     try {
       const res = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tenant_key: params.tenant.tenantKey ?? params.tenant.id,
-          brand_name: params.tenant.name,
-          platform: AD_PLATFORM_META[params.platform].label,
-          goal: AD_GOAL_LABELS[params.goal],
-          offer: params.offerLine.trim(),
-          positioning: params.brain.positioning,
-          summary: params.brain.summary,
-          pricing_rules: params.brain.quoteHandoffRedline.aiQuotableRange,
+          ...requestBody,
           forbidden_words: params.brain.brandVoice.forbiddenWords.join('、'),
         }),
       });
@@ -184,48 +257,27 @@ export async function generateAdVariants(params: {
           variants?: Array<Partial<GeneratedAdVariant>>;
         } | null;
         if (data && Array.isArray(data.variants) && data.variants.length >= 3) {
-          const normalized: GeneratedAdVariant[] = data.variants.slice(0, 3).map((v, idx) => {
-            const fallbackAngle: AdAngleType =
-              idx === 0 ? 'pain_point' : idx === 1 ? 'contrarian' : 'social_proof';
-            const fallbackLabel =
-              idx === 0
-                ? '切角 A｜痛點直擊型'
-                : idx === 1
-                  ? '切角 B｜反常識破框型'
-                  : '切角 C｜情境見證型';
-            return {
-              angle: (v.angle as AdAngleType) || fallbackAngle,
-              angleLabel: v.angleLabel || fallbackLabel,
-              structureNote: v.structureNote || '由 Make #3 代理 Gemini 依企業大腦深度生成',
-              headline: String(v.headline ?? '').trim(),
-              body: String(v.body ?? '').trim(),
-              cta: String(v.cta ?? '立即洽詢').trim(),
-            };
-          });
-
           return {
             engineMode: 'make_gemini',
-            engineNote: '已透過 Make #3 Webhook 代理 Gemini 生成 3 組差異化切角。',
-            variants: normalized,
+            engineNote: '已透過備援 Make #3 Webhook 代理 Gemini 生成 3 組差異化切角。',
+            variants: normalizeRemoteVariants(
+              data.variants,
+              '由 Make #3 代理 Gemini 依企業大腦深度生成',
+            ),
           };
         }
       }
     } catch {
-      // Fall through honestly to structured brain engine with explicit notice
+      // Fall through to structured local fallback
     }
-
-    return {
-      engineMode: 'structured_local',
-      engineNote:
-        'Make #3 Webhook 暫無有效 JSON 回應，已自動降級為「快速結構模式（讀取企業大腦真實內容）」產出 3 組切角。',
-      variants: buildStructuredVariants(params),
-    };
   }
 
+  // 3. Honest Final Fallback: Structured Company-Brain Engine
   return {
     engineMode: 'structured_local',
-    engineNote:
-      '目前為快速結構模式（直接讀取當前企業大腦與禁語黑名單）；於環境變數接上 VITE_MAKE_AD_GEN_WEBHOOK_URL 即啟用 Make #3 Gemini 深度改寫。',
+    engineNote: fallbackReason
+      ? `真 AI 生成降級，原因為「${fallbackReason}」，已先以快速結構模式（讀取企業大腦真實內容）產出 3 組切角；部署 generate-ad-copy 並設定 GEMINI_API_KEY 後即可啟用真 AI。`
+      : '目前為快速結構模式（讀取當前企業大腦真實內容）；登入 LIVE 模式並部署 Supabase Edge Function（generate-ad-copy）即啟用 Gemini 真 AI 深度改寫。',
     variants: buildStructuredVariants(params),
   };
 }

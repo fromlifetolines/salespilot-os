@@ -863,4 +863,45 @@ export class SupabaseLiveClient {
       };
     }
   }
+
+  async invokeFunction<T = unknown>(
+    functionName: string,
+    body: Record<string, unknown>,
+  ): Promise<{ ok: boolean; data?: T; error?: string; httpStatus?: number }> {
+    const endpoint = `${this.config.url}/functions/v1/${encodeURIComponent(
+      functionName,
+    )}`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: this.headers,
+        body: JSON.stringify(body),
+      });
+
+      const parsed = (await res.json().catch(() => null)) as
+        | (Record<string, unknown> & { error?: string; message?: string })
+        | null;
+
+      if (!res.ok) {
+        const reason =
+          parsed?.error ?? parsed?.message ?? `HTTP ${res.status} ${res.statusText}`;
+        return {
+          ok: false,
+          httpStatus: res.status,
+          error: reason,
+        };
+      }
+
+      return {
+        ok: true,
+        httpStatus: res.status,
+        data: parsed as T,
+      };
+    } catch {
+      return {
+        ok: false,
+        error: '無法連線至 Supabase Edge Function，請確認已完成函式部署與網路連線。',
+      };
+    }
+  }
 }

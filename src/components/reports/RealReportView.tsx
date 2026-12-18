@@ -428,7 +428,7 @@ export function RealReportView({
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-md border border-hairline bg-surface-1 p-3.5">
+          <div className="rounded-md border border-hairline bg-surface-1 p-4">
             <div className="text-[11px] font-medium text-ink-muted">實際 ROAS ／ 保本 ROAS</div>
             <div className="mono-metric mt-1 text-[20px] font-semibold text-ink">
               {roas.actualRoas}x{' '}
@@ -438,7 +438,7 @@ export function RealReportView({
             </div>
           </div>
 
-          <div className="rounded-md border border-hairline bg-surface-1 p-3.5">
+          <div className="rounded-md border border-hairline bg-surface-1 p-4">
             <div className="text-[11px] font-medium text-ink-muted">實際 CPA ／ 保本 CPA</div>
             <div className="mono-metric mt-1 text-[20px] font-semibold text-ink">
               {formatNtd(roas.actualCpaNtd)}{' '}
@@ -448,7 +448,7 @@ export function RealReportView({
             </div>
           </div>
 
-          <div className="rounded-md border border-hairline bg-surface-1 p-3.5">
+          <div className="rounded-md border border-hairline bg-surface-1 p-4">
             <div className="text-[11px] font-medium text-ink-muted">MER 效率比 ／ 點擊轉換率</div>
             <div className="mono-metric mt-1 text-[20px] font-semibold text-accent-action">
               {roas.merRatio}x{' '}
@@ -458,7 +458,7 @@ export function RealReportView({
             </div>
           </div>
 
-          <div className="rounded-md border border-hairline bg-surface-1 p-3.5">
+          <div className="rounded-md border border-hairline bg-surface-1 p-4">
             <div className="text-[11px] font-medium text-ink-muted">預估廣告後毛利淨貢獻</div>
             <div
               className={`mono-metric mt-1 text-[20px] font-semibold ${

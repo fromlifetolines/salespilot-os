@@ -15,7 +15,7 @@ import {
   AD_GOAL_LABELS,
   AD_PLATFORM_META,
   generateAdVariants,
-  getMakeAdGenWebhookUrl,
+  type EdgeFunctionInvoker,
   type GeneratedAdVariant,
 } from '../../services/adGenerator';
 import { scanComplianceAndTone } from '../../services/complianceEngine';
@@ -30,6 +30,7 @@ import type {
 interface AdArsenalViewProps {
   bundle: TenantWorkspaceBundle;
   isLiveMode: boolean;
+  onInvokeEdgeFunction?: EdgeFunctionInvoker;
   onSaveCampaign: (
     item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
   ) => Promise<LiveDispatchResult>;
@@ -42,12 +43,13 @@ const GOALS: AdGoal[] = ['lead_inquiry', 'promo_conversion', 'pain_awakening'];
 export function AdArsenalView({
   bundle,
   isLiveMode,
+  onInvokeEdgeFunction,
   onSaveCampaign,
   onDeleteCampaign,
 }: AdArsenalViewProps) {
   const { tenant, brain } = bundle;
   const savedCampaigns = bundle.adCampaigns ?? [];
-  const hasMakeWebhook = Boolean(getMakeAdGenWebhookUrl());
+  const hasEdgeInvoker = Boolean(isLiveMode && onInvokeEdgeFunction);
 
   const [platform, setPlatform] = useState<AdPlatform>('meta_fb_ig');
   const [goal, setGoal] = useState<AdGoal>('lead_inquiry');
@@ -56,10 +58,13 @@ export function AdArsenalView({
   );
 
   const [generating, setGenerating] = useState(false);
+  const [engineMode, setEngineMode] = useState<
+    'supabase_gemini' | 'make_gemini' | 'structured_local'
+  >(hasEdgeInvoker ? 'supabase_gemini' : 'structured_local');
   const [engineNote, setEngineNote] = useState<string>(
-    hasMakeWebhook
-      ? '已設定 Make #3 Webhook，產出時將代理呼叫 Gemini 依企業大腦深度改寫。'
-      : '目前為快速結構模式（讀取當前企業大腦真實內容）；接上 Make #3 Webhook 即啟用 Gemini 深度改寫。',
+    hasEdgeInvoker
+      ? '已連線 Supabase Edge Function（generate-ad-copy），產出時將優先呼叫 Gemini 3.5 Flash Lite 深度改寫。'
+      : '目前為快速結構模式（讀取當前企業大腦真實內容）；登入 LIVE 模式即可呼叫 Supabase Edge Function 啟用 Gemini 真 AI。',
   );
   const [variants, setVariants] = useState<GeneratedAdVariant[]>([]);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
@@ -80,9 +85,11 @@ export function AdArsenalView({
       platform,
       goal,
       offerLine,
+      invokeEdgeFunction: onInvokeEdgeFunction,
     });
 
     setVariants(result.variants);
+    setEngineMode(result.engineMode);
     setEngineNote(result.engineNote);
     setGenerating(false);
   };
@@ -156,12 +163,16 @@ export function AdArsenalView({
 
         <span
           className={`sp-badge border mono-metric ${
-            hasMakeWebhook
+            engineMode === 'supabase_gemini'
               ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
               : 'border-hairline bg-surface-1 text-ink-muted'
           }`}
         >
-          {hasMakeWebhook ? 'Make #3 Gemini 代理已就緒' : '快速結構模式（無私鑰直連）'}
+          {engineMode === 'supabase_gemini'
+            ? 'Supabase Edge · Gemini 3.5'
+            : engineMode === 'make_gemini'
+              ? 'Make #3 · Gemini 備援'
+              : '快速結構模式（無私鑰直連）'}
         </span>
       </div>
 
@@ -393,7 +404,7 @@ export function AdArsenalView({
                         {variant.body}
                       </p>
 
-                      <div className="mt-3.5 flex items-center justify-between rounded-sm border border-hairline bg-canvas px-3 py-2">
+                      <div className="mt-4 flex items-center justify-between rounded-sm border border-hairline bg-canvas px-3 py-2">
                         <span className="text-[11px] text-ink-subtle">
                           {AD_GOAL_LABELS[goal]}
                         </span>
@@ -444,7 +455,7 @@ export function AdArsenalView({
                     </div>
 
                     {/* Actions */}
-                    <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2">
+                    <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => void handleCopyVariant(variant, idx)}
@@ -504,7 +515,7 @@ export function AdArsenalView({
                 {savedCampaigns.map((camp) => (
                   <div
                     key={camp.id}
-                    className="rounded-md border border-hairline bg-surface-1 p-3.5"
+                    className="rounded-md border border-hairline bg-surface-1 p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">

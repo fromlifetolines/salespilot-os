@@ -12,7 +12,7 @@ metadata:
 ## 1. 既定技術分工（不可任意推翻）
 - **前端介面（GitHub Pages 靜態 SPA）**：React + TypeScript + Vite + Tailwind CSS v3.4，採 Hash 路由（`#/brain`、`#/command`、`#/ads`、`#/reports`、`#/admin`）。
 - **資料與門禁核心（Supabase）**：負責多租戶資料表、Supabase Auth 登入驗證（不開放自助註冊）與 Row-Level Security（RLS）跨租戶隔離。
-- **外部執行引擎（Make.com）**：負責接收 LINE Webhook、呼叫 Gemini LLM、呼叫 LINE Reply/Push API 與寫回狀態（保留 Make.com，不改寫為 Supabase Edge Functions）。
+- **外部執行引擎（Make.com ＋ Supabase Edge Function 分工）**：Make.com 免費版 2 條流程專責 LINE #1（進線入庫）與 LINE #2（核准發送）；廣告彈藥庫 AI 生成則由 Supabase Edge Function（`generate-ad-copy`）安全代理呼叫 Gemini，避免佔用 Make.com 流程上限。
 - **雙模式門禁（Option C）**：
   - 未登入訪客預設強制進入 `DEMO 展示模式`（本機 `MockAdapter`，不發出任何真實資料庫請求）。
   - 僅授權帳號透過 Supabase Auth 登入後解鎖 `LIVE 真實營運`。

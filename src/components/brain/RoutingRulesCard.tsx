@@ -190,7 +190,7 @@ export function RoutingRulesCard({
               return (
                 <label
                   key={opt.id}
-                  className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-3 transition-colors ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors ${
                     checked
                       ? 'border-primary bg-canvas'
                       : 'border-hairline bg-surface-1/60 hover:bg-surface-1'
@@ -230,7 +230,7 @@ export function RoutingRulesCard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-4">
           <span className="text-[12px] text-ink-subtle">
             {isLiveMode
               ? '儲存後將寫入 Supabase tenants.routing_config 與 kill_switch。'

@@ -669,7 +669,7 @@ export function CommandCenterView({
                       const linkedApproval = approvals.find((a) => a.leadId === lead.id);
                       if (linkedApproval) setSelectedApprovalId(linkedApproval.id);
                     }}
-                    className={`flex w-full items-start gap-2.5 rounded-md border p-3 text-left transition-colors ${
+                    className={`flex w-full items-start gap-3 rounded-md border p-3 text-left transition-colors ${
                       isSelected
                         ? 'border-primary bg-surface-1'
                         : 'border-hairline bg-canvas hover:bg-surface-1/70'
@@ -915,7 +915,7 @@ export function CommandCenterView({
                                 rows={4}
                                 value={editDraftText}
                                 onChange={(e) => setEditDraftText(e.target.value)}
-                                className={`w-full rounded-sm border bg-canvas p-2.5 text-[13px] leading-relaxed text-ink ${
+                                className={`w-full rounded-sm border bg-canvas p-3 text-[13px] leading-relaxed text-ink ${
                                   liveEditScan.flaggedTerms.length > 0
                                     ? 'border-semantic-error'
                                     : 'border-accent-action'
@@ -975,7 +975,7 @@ export function CommandCenterView({
                         </div>
                       ) : (
                         <div
-                          className={`rounded-sm border p-2.5 text-[12px] ${
+                          className={`rounded-sm border p-3 text-[12px] ${
                             scan.status === 'hard_locked'
                               ? 'border-semantic-error-border bg-semantic-error-bg text-semantic-error'
                               : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
@@ -1063,7 +1063,7 @@ export function CommandCenterView({
 
                     {/* Action Buttons */}
                     {isPending && (
-                      <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
                         <button
                           type="button"
                           disabled={

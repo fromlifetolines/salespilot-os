@@ -103,7 +103,7 @@ export function BrainStrategyHeader({
               )}
             </div>
 
-            <h1 className="mt-1.5 text-[24px] font-semibold tracking-[-0.025em] text-ink sm:text-[28px]">
+            <h1 className="mt-2 text-[24px] font-semibold tracking-[-0.025em] text-ink">
               企業大腦建檔引擎
             </h1>
             <p className="mt-1 text-[14px] text-ink-muted">
@@ -173,7 +173,7 @@ export function BrainStrategyHeader({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {PHASE_DEFINITIONS.map((item) => {
               const isSelected = tenant.phase === item.phase;
               const isUnlocked = item.phase <= tenant.phase;
