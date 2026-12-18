@@ -403,12 +403,21 @@ export class SupabaseLiveClient {
       };
     }
 
+    const rawId = task.supabaseRowId ?? task.id;
+    const numericId = Number(rawId);
+    const resolvedTaskId = Number.isFinite(numericId) && String(numericId) === String(rawId)
+      ? numericId
+      : rawId;
+
     const payload = {
-      approval_task_id: task.supabaseRowId ?? task.id,
+      task_id: resolvedTaskId,
+      approval_task_id: resolvedTaskId,
       tenant_key: tenantKey,
       line_user_id: task.lineUserId ?? '',
       reply_token: task.replyToken ?? '',
       approved_text: approvedText,
+      ai_draft: approvedText,
+      message: approvedText,
       delivery_mode: 'push_primary',
       compliance_acknowledged: Boolean(task.liabilityAcknowledged),
       approved_at: new Date().toISOString(),
