@@ -1,60 +1,70 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertOctagon } from 'lucide-react';
-import { AgentsRosterView } from './components/agents/AgentsRosterView';
+import { AgencyAdminView } from './components/admin/AgencyAdminView';
+import { AdArsenalView } from './components/ads/AdArsenalView';
+import { AuthLoginDialog } from './components/AuthLoginDialog';
 import { CompanyBrainView } from './components/brain/CompanyBrainView';
 import { CommandCenterView } from './components/command/CommandCenterView';
-import { IntegrationsView } from './components/integrations/IntegrationsView';
-import { KillSwitchDialog } from './components/KillSwitchDialog';
 import { ManualDrawer } from './components/ManualDrawer';
-import { MobileBottomNav, MobileRouteStrip } from './components/MobileBottomNav';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { OnboardingGuideBar } from './components/OnboardingGuideBar';
-import { CeoReportView } from './components/reports/CeoReportView';
+import { RealReportView } from './components/reports/RealReportView';
 import { SidebarNav } from './components/SidebarNav';
-import { ComplianceToolsView } from './components/tools/ComplianceToolsView';
 import { TopStatusBar } from './components/TopStatusBar';
 import { useHashRoute } from './hooks/useHashRoute';
+import { isAdminEmail } from './services/adminAuth';
 import { dataAdapter } from './services/dataAdapter';
 import {
   getSupabaseRuntimeConfig,
   SupabaseLiveClient,
+  type CreateTenantWizardPayload,
+  type LiveDispatchResult,
+  type LiveTenantBrainPayload,
 } from './services/supabaseAdapter';
+import {
+  ensureFreshAuthSession,
+  loadStoredAuthSession,
+  signOutSupabase,
+  type SupabaseAuthSession,
+} from './services/supabaseAuth';
 import type {
-  AgentMode,
+  AdCampaignItem,
   ApprovalTask,
   BusinessType,
   CompanyBrain,
   ComplianceLevel,
-  GeoOpportunityQuery,
   GeoPromptScenario,
   GrowthPhase,
-  IntegrationPreview,
   LeadItem,
   RouteTabId,
+  RoutingConfig,
   SalesPilotStoreState,
-  ViewPerspective,
 } from './types/salespilot';
 import { buildGeoDraftApprovalTask, type ParsedBrainResult } from './utils/brainParser';
-import { formatNtd, formatNumber } from './utils/format';
 
-const VIEW_MODE_KEY = 'salespilot_os_view_mode_v1';
 const GUIDE_COLLAPSED_KEY = 'salespilot_os_guide_collapsed_v1';
-const BOSS_ALLOWED_TABS: readonly RouteTabId[] = ['brain', 'command', 'reports'] as const;
 
 export function App() {
   const { activeTab, navigate } = useHashRoute();
   const supabaseConfig = useMemo(() => getSupabaseRuntimeConfig(), []);
-  const supabaseClient = useMemo(
-    () => (supabaseConfig.enabled ? new SupabaseLiveClient(supabaseConfig) : null),
-    [supabaseConfig],
+
+  // Dual-Mode Gate: unauthenticated = DEMO (MockAdapter); authenticated = LIVE (Supabase)
+  const [authSession, setAuthSession] = useState<SupabaseAuthSession | null>(() =>
+    supabaseConfig.canAuthenticate ? loadStoredAuthSession() : null,
   );
-  const activeDataMode: 'mock' | 'supabase' = supabaseClient ? 'supabase' : 'mock';
+  const [loginDialogOpen, setLoginDialogOpen] = useState(false);
+
+  const supabaseClient = useMemo(
+    () =>
+      supabaseConfig.canAuthenticate && authSession
+        ? new SupabaseLiveClient(supabaseConfig, authSession.accessToken)
+        : null,
+    [supabaseConfig, authSession],
+  );
+  const isLiveMode = Boolean(supabaseClient);
+  const isAdmin = isLiveMode && isAdminEmail(authSession?.email);
 
   const [store, setStore] = useState<SalesPilotStoreState>(() => dataAdapter.getState());
-  const [viewMode, setViewMode] = useState<ViewPerspective>(() => {
-    if (typeof window === 'undefined') return 'boss';
-    const saved = window.localStorage.getItem(VIEW_MODE_KEY);
-    return saved === 'agency' ? 'agency' : 'boss';
-  });
   const [guideCollapsed, setGuideCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(GUIDE_COLLAPSED_KEY) === 'true';
@@ -65,17 +75,47 @@ export function App() {
     if (typeof window === 'undefined') return false;
     return window.innerWidth >= 768 && window.innerWidth < 1280;
   });
-  const [killDialogOpen, setKillDialogOpen] = useState(false);
   const [resetFeedback, setResetFeedback] = useState<string | null>(null);
 
-  // Phase 2A Supabase live state
+  // LIVE mode sync & action feedback
   const [syncLoading, setSyncLoading] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(supabaseConfig.configError);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [dispatchingTaskId, setDispatchingTaskId] = useState<string | null>(null);
   const [dispatchNotice, setDispatchNotice] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [savingLiveBrain, setSavingLiveBrain] = useState(false);
+  const [liveBrainSaveResult, setLiveBrainSaveResult] =
+    useState<LiveDispatchResult | null>(null);
+  const [savingRouting, setSavingRouting] = useState(false);
+  const [routingSaveResult, setRoutingSaveResult] =
+    useState<LiveDispatchResult | null>(null);
+
+  // Guard admin-only route
+  useEffect(() => {
+    if (activeTab === 'admin' && !isAdmin) {
+      navigate('command');
+    }
+  }, [activeTab, isAdmin, navigate]);
+
+  // Refresh stored auth session if needed
+  useEffect(() => {
+    if (!authSession || !supabaseConfig.canAuthenticate) return;
+    let cancelled = false;
+    void ensureFreshAuthSession(authSession).then((fresh) => {
+      if (cancelled) return;
+      if (!fresh) {
+        setAuthSession(null);
+        setStore(dataAdapter.getState());
+      } else if (fresh.accessToken !== authSession.accessToken) {
+        setAuthSession(fresh);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession, supabaseConfig.canAuthenticate]);
 
   const syncFromSupabase = useCallback(async () => {
     if (!supabaseClient) return;
@@ -83,16 +123,24 @@ export function App() {
     setSyncError(null);
     try {
       const liveState = await supabaseClient.loadWorkspaceState();
-      setStore((prev) => ({
-        ...liveState,
-        globalKillSwitch: prev.globalKillSwitch,
-        killSwitchTriggeredAt: prev.killSwitchTriggeredAt,
-      }));
+      setStore((prev) => {
+        const preservedTenantId = liveState.tenants[prev.activeTenantId]
+          ? prev.activeTenantId
+          : liveState.activeTenantId;
+        const activeTenantKillSwitch = Boolean(
+          liveState.tenants[preservedTenantId]?.tenant.killSwitch,
+        );
+        return {
+          ...liveState,
+          activeTenantId: preservedTenantId,
+          globalKillSwitch: activeTenantKillSwitch,
+        };
+      });
     } catch (err) {
       setSyncError(
         err instanceof Error
           ? err.message
-          : '讀取 Supabase 雲端資料失敗，目前顯示本機安全退路資料。',
+          : '讀取雲端資料失敗，伺服器暫時無法回應，請稍後點擊同步雲端草稿重試。',
       );
     } finally {
       setSyncLoading(false);
@@ -102,6 +150,12 @@ export function App() {
   useEffect(() => {
     if (supabaseClient) {
       void syncFromSupabase();
+    } else {
+      setSyncError(null);
+      setDispatchNotice(null);
+      setLiveBrainSaveResult(null);
+      setRoutingSaveResult(null);
+      setStore(dataAdapter.getState());
     }
   }, [supabaseClient, syncFromSupabase]);
 
@@ -124,14 +178,26 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [resetFeedback]);
 
-  const handleChangeViewMode = (mode: ViewPerspective) => {
-    setViewMode(mode);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(VIEW_MODE_KEY, mode);
+  const handleLoginSuccess = (session: SupabaseAuthSession) => {
+    setAuthSession(session);
+    setLoginDialogOpen(false);
+    setDispatchNotice(null);
+    setLiveBrainSaveResult(null);
+    setRoutingSaveResult(null);
+  };
+
+  const handleSignOut = async () => {
+    const previous = authSession;
+    setAuthSession(null);
+    setSyncError(null);
+    setDispatchNotice(null);
+    setLiveBrainSaveResult(null);
+    setRoutingSaveResult(null);
+    setStore(dataAdapter.getState());
+    if (activeTab === 'admin') {
+      navigate('brain');
     }
-    if (mode === 'boss' && !BOSS_ALLOWED_TABS.includes(activeTab)) {
-      navigate('command');
-    }
+    await signOutSupabase(previous);
   };
 
   const handleToggleGuideCollapsed = () => {
@@ -150,43 +216,39 @@ export function App() {
   const pendingApprovalsCount = activeBundle.approvals.filter(
     (item) => item.status === 'pending',
   ).length;
+  const effectiveKillSwitch = Boolean(
+    activeBundle.tenant.killSwitch ?? store.globalKillSwitch,
+  );
 
-  const handleSelectTenant = (tenantId: string) => {
+  const handleSelectTenant = (tenantId: string, targetTab?: RouteTabId) => {
     setDispatchNotice(null);
-    if (supabaseClient) {
-      setStore((prev) => ({ ...prev, activeTenantId: tenantId }));
-      return;
-    }
-    setStore(dataAdapter.setActiveTenant(tenantId));
-  };
-
-  const handleConfirmKillSwitch = () => {
+    setLiveBrainSaveResult(null);
+    setRoutingSaveResult(null);
     if (supabaseClient) {
       setStore((prev) => ({
         ...prev,
-        globalKillSwitch: !prev.globalKillSwitch,
-        killSwitchTriggeredAt: !prev.globalKillSwitch
-          ? new Date().toISOString().slice(0, 19).replace('T', ' ')
-          : null,
+        activeTenantId: tenantId,
+        globalKillSwitch: Boolean(prev.tenants[tenantId]?.tenant.killSwitch),
       }));
-      setKillDialogOpen(false);
-      return;
+    } else {
+      setStore(dataAdapter.setActiveTenant(tenantId));
     }
-    setStore(dataAdapter.setGlobalKillSwitch(!store.globalKillSwitch));
-    setKillDialogOpen(false);
+    if (targetTab) {
+      navigate(targetTab);
+    }
   };
 
-  const handleResetDemoData = () => {
+  const handleResetOrSync = () => {
     if (supabaseClient) {
       void syncFromSupabase();
       setResetFeedback('已重新向 Supabase 同步最新資料');
       return;
     }
     setStore(dataAdapter.resetDemoData());
-    setResetFeedback('已還原 3 家台灣企業預設範例資料');
+    setResetFeedback('已還原 DEMO 範例資料');
   };
 
-  // Layer 0: Company Brain handlers
+  // Pillar 0: Company Brain & Routing handlers
   const handleChangePhase = (phase: GrowthPhase) => {
     setStore(dataAdapter.setTenantPhase(activeBundle.tenant.id, phase));
   };
@@ -209,7 +271,80 @@ export function App() {
   };
 
   const handleUpdateBrain = (patch: Partial<CompanyBrain>) => {
+    if (supabaseClient) {
+      setStore((prev) => {
+        const current = prev.tenants[activeBundle.tenant.id];
+        if (!current) return prev;
+        return {
+          ...prev,
+          tenants: {
+            ...prev.tenants,
+            [activeBundle.tenant.id]: {
+              ...current,
+              brain: { ...current.brain, ...patch },
+            },
+          },
+        };
+      });
+      return;
+    }
     setStore(dataAdapter.updateCompanyBrain(activeBundle.tenant.id, patch));
+  };
+
+  const handleSaveLiveBrain = async (payload: LiveTenantBrainPayload) => {
+    if (!supabaseClient) return;
+    setSavingLiveBrain(true);
+    setLiveBrainSaveResult(null);
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const result = await supabaseClient.saveTenantBrainToCloud(tenantKey, {
+      ...payload,
+      routingConfig: activeBundle.tenant.routingConfig,
+      killSwitch: effectiveKillSwitch,
+    });
+    setSavingLiveBrain(false);
+    setLiveBrainSaveResult(result);
+    if (result.ok) {
+      await syncFromSupabase();
+    }
+  };
+
+  const handleSaveRouting = async (routingConfig: RoutingConfig, killSwitch: boolean) => {
+    setSavingRouting(true);
+    setRoutingSaveResult(null);
+
+    if (!supabaseClient) {
+      setStore(
+        dataAdapter.updateTenantRouting(activeBundle.tenant.id, routingConfig, killSwitch),
+      );
+      setSavingRouting(false);
+      setRoutingSaveResult({
+        ok: true,
+        message: '已更新本機 DEMO 分流與安全暫停設定。',
+      });
+      return;
+    }
+
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const result = await supabaseClient.saveTenantBrainToCloud(tenantKey, {
+      name: activeBundle.tenant.name,
+      positioning: activeBundle.brain.positioning,
+      summary: activeBundle.brain.summary,
+      pricingRules: activeBundle.brain.quoteHandoffRedline.aiQuotableRange,
+      tone: activeBundle.brain.brandVoice.tone,
+      forbiddenWords: activeBundle.brain.brandVoice.forbiddenWords,
+      complianceLevel: activeBundle.tenant.complianceLevel,
+      routingConfig,
+      killSwitch,
+    });
+    setSavingRouting(false);
+    setRoutingSaveResult(
+      result.ok
+        ? { ok: true, message: '分流規則與安全暫停狀態已寫入 Supabase 雲端。' }
+        : result,
+    );
+    if (result.ok) {
+      await syncFromSupabase();
+    }
   };
 
   const handleApplyParsedResult = (
@@ -240,7 +375,7 @@ export function App() {
     setStore(state);
   };
 
-  // Tab 1: Command Center handlers
+  // Pillar 1: Command Center handlers
   const handleSimulateIncomingLead = (
     lead: Omit<LeadItem, 'id' | 'tenantId' | 'createdAt'>,
     approval: Omit<ApprovalTask, 'id' | 'tenantId' | 'leadId' | 'createdAt'>,
@@ -297,6 +432,7 @@ export function App() {
       setStore(
         dataAdapter.updateApprovalTask(activeBundle.tenant.id, task.id, {
           status: 'approved',
+          sentAt: new Date().toISOString(),
         }),
       );
       return;
@@ -320,33 +456,52 @@ export function App() {
     }
   };
 
-  // Tab 2: AI Agents handlers
-  const handleToggleAgent = (agentId: string, enabled: boolean) => {
-    setStore(dataAdapter.toggleAgent(activeBundle.tenant.id, agentId, enabled));
+  // Pillar 2: Ad Arsenal handlers
+  const handleSaveAdCampaign = async (
+    item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
+  ): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      setStore(dataAdapter.addAdCampaign(activeBundle.tenant.id, item));
+      return { ok: true, message: '已收藏至本機 DEMO 彈藥庫。' };
+    }
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const res = await supabaseClient.saveAdCampaignToCloud(tenantKey, item);
+    if (res.ok) {
+      await syncFromSupabase();
+    }
+    return res;
   };
 
-  const handleSetAgentMode = (agentId: string, mode: AgentMode) => {
-    setStore(dataAdapter.setAgentMode(activeBundle.tenant.id, agentId, mode));
+  const handleDeleteAdCampaign = async (
+    campaignId: string,
+  ): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      setStore(dataAdapter.deleteAdCampaign(activeBundle.tenant.id, campaignId));
+      return { ok: true, message: '已從本機 DEMO 彈藥庫移除。' };
+    }
+    const res = await supabaseClient.deleteAdCampaignFromCloud(campaignId);
+    if (res.ok) {
+      await syncFromSupabase();
+    }
+    return res;
   };
 
-  const handleUpdateLinePushUsed = (pushUsed: number) => {
-    setStore(dataAdapter.updateLineQuotaPushUsed(activeBundle.tenant.id, pushUsed));
-  };
-
-  // Tab 4: CEO Report GEO Query -> Approval Queue
-  const handleSendGeoQueryToApproval = (item: GeoOpportunityQuery) => {
-    const scenario: GeoPromptScenario = {
-      id: `gsc-${item.id}`,
-      category: item.track === 'official_site' ? 'informational' : 'recommendation',
-      query: item.query,
-      targetDirectAnswer: item.recommendedAction,
-    };
-    handleSendGeoToApproval(scenario);
-  };
-
-  // Tab 5: Integrations BYOK handler
-  const handleUpdateIntegrations = (patch: Partial<IntegrationPreview>) => {
-    setStore(dataAdapter.updateTenantIntegrations(activeBundle.tenant.id, patch));
+  // Pillar 4: Agency Admin Wizard handler
+  const handleCreateTenant = async (
+    payload: CreateTenantWizardPayload,
+  ): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      setStore(dataAdapter.createDemoTenant(payload));
+      return {
+        ok: true,
+        message: `已於 DEMO 模式建立「${payload.name}」（${payload.tenantKey}）。`,
+      };
+    }
+    const res = await supabaseClient.createNewTenantInCloud(payload);
+    if (res.ok) {
+      await syncFromSupabase();
+    }
+    return res;
   };
 
   const renderActiveView = () => {
@@ -355,11 +510,18 @@ export function App() {
         return (
           <CompanyBrainView
             bundle={activeBundle}
-            killSwitchActive={store.globalKillSwitch}
+            isLiveMode={isLiveMode}
+            savingLiveBrain={savingLiveBrain}
+            liveBrainSaveResult={liveBrainSaveResult}
+            savingRouting={savingRouting}
+            routingSaveResult={routingSaveResult}
+            killSwitchActive={effectiveKillSwitch}
             onChangePhase={handleChangePhase}
             onUpdateBusinessType={handleUpdateBusinessType}
             onUpdateComplianceLevel={handleUpdateComplianceLevel}
             onUpdateBrain={handleUpdateBrain}
+            onSaveLiveBrain={handleSaveLiveBrain}
+            onSaveRouting={handleSaveRouting}
             onApplyParsedResult={handleApplyParsedResult}
             onSendGeoToApproval={handleSendGeoToApproval}
             onNavigate={navigate}
@@ -369,8 +531,8 @@ export function App() {
         return (
           <CommandCenterView
             bundle={activeBundle}
-            dataMode={activeDataMode}
-            killSwitchActive={store.globalKillSwitch}
+            dataMode={isLiveMode ? 'supabase' : 'mock'}
+            killSwitchActive={effectiveKillSwitch}
             syncLoading={syncLoading}
             syncError={syncError}
             dispatchingTaskId={dispatchingTaskId}
@@ -382,55 +544,76 @@ export function App() {
             onApproveTaskAsync={handleApproveTaskAsync}
           />
         );
-      case 'agents':
+      case 'ads':
         return (
-          <AgentsRosterView
+          <AdArsenalView
             bundle={activeBundle}
-            killSwitchActive={store.globalKillSwitch}
-            onToggleAgent={handleToggleAgent}
-            onSetAgentMode={handleSetAgentMode}
-            onUpdateLinePushUsed={handleUpdateLinePushUsed}
+            isLiveMode={isLiveMode}
+            onSaveCampaign={handleSaveAdCampaign}
+            onDeleteCampaign={handleDeleteAdCampaign}
           />
         );
-      case 'tools':
-        return <ComplianceToolsView bundle={activeBundle} />;
       case 'reports':
         return (
-          <CeoReportView
+          <RealReportView
             bundle={activeBundle}
-            onSendGeoQueryToApproval={handleSendGeoQueryToApproval}
+            isLiveMode={isLiveMode}
+            syncLoading={syncLoading}
+            onRefreshLive={() => void syncFromSupabase()}
           />
         );
-      case 'architecture':
-        return (
-          <IntegrationsView
-            bundle={activeBundle}
-            dataMode={activeDataMode}
-            onUpdateIntegrations={handleUpdateIntegrations}
+      case 'admin':
+        return isAdmin ? (
+          <AgencyAdminView
+            tenants={tenants}
+            activeTenantId={activeBundle.tenant.id}
+            adminEmail={authSession?.email ?? ''}
+            isLiveMode={isLiveMode}
+            onSelectTenantAndOpen={handleSelectTenant}
+            onCreateTenant={handleCreateTenant}
           />
-        );
+        ) : null;
     }
   };
 
   return (
     <div
-      className={`flex min-h-screen flex-col bg-surface-1 text-ink ${
-        store.globalKillSwitch ? 'ring-4 ring-inset ring-semantic-error' : ''
+      className={`flex min-h-[100dvh] flex-col bg-surface-1 text-ink ${
+        effectiveKillSwitch ? 'ring-2 ring-inset ring-semantic-error' : ''
       }`}
     >
       <TopStatusBar
         tenants={tenants}
         activeTenant={activeBundle.tenant}
-        report={activeBundle.report}
-        killSwitchActive={store.globalKillSwitch}
-        viewMode={viewMode}
-        onSelectTenant={handleSelectTenant}
-        onChangeViewMode={handleChangeViewMode}
+        isLiveMode={isLiveMode}
+        isAdmin={isAdmin}
+        activeTab={activeTab}
+        userEmail={authSession?.email ?? null}
+        killSwitchActive={effectiveKillSwitch}
+        onSelectTenant={(id) => handleSelectTenant(id)}
+        onNavigate={navigate}
         onOpenManual={() => setManualOpen(true)}
-        onRequestToggleKillSwitch={() => setKillDialogOpen(true)}
+        onOpenLogin={() => setLoginDialogOpen(true)}
+        onSignOut={() => void handleSignOut()}
       />
 
-      {/* Phase 1.5: Collapsible 3-Step Quick-Start Guide Bar */}
+      {/* Mobile Compact Mode Strip (< sm) */}
+      <div className="no-print flex items-center justify-between border-b border-hairline bg-surface-1 px-3 py-1.5 text-[11px] sm:hidden">
+        <span
+          className={`inline-flex items-center gap-1.5 font-medium mono-metric ${
+            isLiveMode ? 'text-semantic-success' : 'text-ink-muted'
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              isLiveMode ? 'bg-semantic-success' : 'bg-ink-subtle'
+            }`}
+          />
+          {isLiveMode ? `LIVE 真實營運 (${authSession?.email ?? ''})` : 'DEMO 展示模式（範例假資料）'}
+        </span>
+      </div>
+
+      {/* Collapsible 4-Step Guide Bar */}
       <OnboardingGuideBar
         activeTab={activeTab}
         collapsed={guideCollapsed}
@@ -438,112 +621,65 @@ export function App() {
         onNavigate={navigate}
       />
 
-      {/* Global Kill Switch Alert Banner */}
-      {store.globalKillSwitch && (
+      {/* Explicit Kill Switch Banner (controlled via 0. 企業大腦 安全開關) */}
+      {effectiveKillSwitch && (
         <div
           role="alert"
-          className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-semantic-error-border bg-semantic-error-bg px-3 py-2.5 text-[13px] text-semantic-error sm:px-4"
+          className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-semantic-error-border bg-semantic-error-bg px-4 py-2.5 text-[13px] text-semantic-error"
         >
-          <div className="flex min-w-0 items-start gap-2 font-medium sm:items-center">
-            <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" />
+          <div className="flex min-w-0 items-center gap-2 font-medium">
+            <AlertOctagon className="h-4 w-4 shrink-0" />
             <span>
-              全系統已緊急煞車，所有對外發送已暫停（A01–A05 LINE 回覆、Email 培育與新進線模擬均已鎖定）。
+              全系統已緊急煞車，所有對外發送已暫停（請至「0. 企業大腦」關閉緊急暫停開關即可恢復）。
             </span>
-            {store.killSwitchTriggeredAt && (
-              <span className="mono-metric hidden text-[12px] lg:inline">
-                （觸發時間：{store.killSwitchTriggeredAt}）
-              </span>
-            )}
           </div>
           <button
             type="button"
-            onClick={() => setKillDialogOpen(true)}
-            className="min-h-[44px] shrink-0 rounded-sm border border-semantic-error-border bg-canvas px-3 text-[12px] font-semibold text-semantic-error transition-colors hover:bg-semantic-error hover:text-canvas md:h-[30px] md:min-h-0"
+            onClick={() => navigate('brain')}
+            className="min-h-[34px] shrink-0 rounded-sm border border-semantic-error-border bg-canvas px-3 text-[12px] font-semibold text-semantic-error hover:bg-semantic-error hover:text-canvas"
           >
-            確認解除煞車
+            前往企業大腦解除
           </button>
         </div>
       )}
 
-      {/* Compact Financial Ticker on Tablet / Mobile (< xl) */}
-      <div
-        aria-label="行動版即時財務對帳條"
-        className="no-print grid grid-cols-2 gap-px border-b border-hairline bg-hairline text-[12px] sm:grid-cols-4 xl:hidden"
-      >
-        <div className="flex items-center justify-between bg-canvas px-3 py-1.5">
-          <span className="text-ink-muted">本月進線</span>
-          <span className="mono-metric font-semibold text-ink">
-            {formatNumber(activeBundle.report.monthlyLeads)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between bg-canvas px-3 py-1.5">
-          <span className="text-ink-muted">約定會議</span>
-          <span className="mono-metric font-semibold text-ink">
-            {formatNumber(activeBundle.report.bookedMeetings)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between bg-canvas px-3 py-1.5">
-          <span className="text-ink-muted">替代薪資</span>
-          <span className="mono-metric font-semibold text-semantic-success">
-            {formatNtd(activeBundle.report.replacedSalesSalaryNtd)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between bg-canvas px-3 py-1.5">
-          <span className="text-ink-muted">LINE 省費</span>
-          <span className="mono-metric font-semibold text-accent-action">
-            {formatNtd(activeBundle.report.lineCostSavedNtd)}
-          </span>
-        </div>
-      </div>
-
-      {/* Mobile horizontal route strip */}
-      <MobileRouteStrip
-        activeTab={activeTab}
-        viewMode={viewMode}
-        onNavigate={navigate}
-        onChangeViewMode={handleChangeViewMode}
-      />
-
-      {/* Main Shell: Collapsible Left Sidebar + Workspace */}
+      {/* Main Shell: Collapsible Left Sidebar + Active Pillar View */}
       <div className="flex min-h-0 flex-1">
         <SidebarNav
           activeTab={activeTab}
-          viewMode={viewMode}
+          isLiveMode={isLiveMode}
+          isAdmin={isAdmin}
           collapsed={sidebarCollapsed}
-          dataMode={activeDataMode}
           pendingApprovalsCount={pendingApprovalsCount}
           resetFeedback={resetFeedback}
           onNavigate={navigate}
-          onChangeViewMode={handleChangeViewMode}
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
-          onResetDemoData={handleResetDemoData}
+          onResetDemoData={handleResetOrSync}
         />
 
-        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 pb-20 sm:px-6 md:pb-6">
+        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 pb-24 sm:px-6 md:pb-6">
           {renderActiveView()}
         </main>
       </div>
 
       <MobileBottomNav
         activeTab={activeTab}
-        viewMode={viewMode}
         pendingApprovalsCount={pendingApprovalsCount}
         onNavigate={navigate}
-        onOpenManual={() => setManualOpen(true)}
+      />
+
+      <AuthLoginDialog
+        open={loginDialogOpen}
+        canAuthenticate={supabaseConfig.canAuthenticate}
+        configError={supabaseConfig.configError}
+        onSuccess={handleLoginSuccess}
+        onClose={() => setLoginDialogOpen(false)}
       />
 
       <ManualDrawer
         open={manualOpen}
         onClose={() => setManualOpen(false)}
         onNavigate={navigate}
-      />
-
-      <KillSwitchDialog
-        open={killDialogOpen}
-        isCurrentlyActive={store.globalKillSwitch}
-        tenantName={activeBundle.tenant.name}
-        onConfirm={handleConfirmKillSwitch}
-        onCancel={() => setKillDialogOpen(false)}
       />
     </div>
   );

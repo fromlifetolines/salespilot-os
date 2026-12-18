@@ -1,38 +1,52 @@
-import { BookOpen, Building2, ChevronDown, ShieldAlert } from 'lucide-react';
-import type { MonthlyReport, Tenant, ViewPerspective } from '../types/salespilot';
-import { formatNtd, formatNumber } from '../utils/format';
+import {
+  BookOpen,
+  Building2,
+  ChevronDown,
+  LogIn,
+  LogOut,
+  Users,
+} from 'lucide-react';
+import type { RouteTabId, Tenant } from '../types/salespilot';
 
 interface TopStatusBarProps {
   tenants: Tenant[];
   activeTenant: Tenant;
-  report: MonthlyReport;
+  isLiveMode: boolean;
+  isAdmin: boolean;
+  activeTab: RouteTabId;
+  userEmail: string | null;
   killSwitchActive: boolean;
-  viewMode: ViewPerspective;
   onSelectTenant: (tenantId: string) => void;
-  onChangeViewMode: (mode: ViewPerspective) => void;
+  onNavigate: (tab: RouteTabId) => void;
   onOpenManual: () => void;
-  onRequestToggleKillSwitch: () => void;
+  onOpenLogin: () => void;
+  onSignOut: () => void;
 }
 
 export function TopStatusBar({
   tenants,
   activeTenant,
-  report,
+  isLiveMode,
+  isAdmin,
+  activeTab,
+  userEmail,
   killSwitchActive,
-  viewMode,
   onSelectTenant,
-  onChangeViewMode,
+  onNavigate,
   onOpenManual,
-  onRequestToggleKillSwitch,
+  onOpenLogin,
+  onSignOut,
 }: TopStatusBarProps) {
+  const canSwitchTenant = !isLiveMode || (isAdmin && tenants.length > 1);
+
   return (
     <header
       className={`sticky top-0 z-30 flex h-[52px] w-full items-center justify-between gap-2 border-b bg-canvas px-3 sm:px-4 ${
         killSwitchActive ? 'border-semantic-error' : 'border-hairline'
       }`}
     >
-      {/* Left: Brand mark + Multi-Tenant Switcher */}
-      <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-2.5">
+      {/* Left: Brand mark + Mode Badge + Tenant Display/Switcher */}
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-3">
         <a
           href="#/brain"
           className="flex min-h-[44px] shrink-0 items-center gap-2 rounded-sm text-ink no-underline sm:min-h-0"
@@ -40,7 +54,7 @@ export function TopStatusBar({
           <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-primary text-[11px] font-semibold tracking-tight text-on-primary mono-metric">
             SP
           </span>
-          <div className="hidden flex-col leading-none xl:flex">
+          <div className="hidden flex-col leading-none md:flex">
             <span className="text-[13px] font-semibold tracking-tight text-ink">
               SalesPilot OS
             </span>
@@ -50,173 +64,104 @@ export function TopStatusBar({
           </div>
         </a>
 
-        <span className="hidden h-5 w-px bg-hairline sm:inline-block" aria-hidden="true" />
-
-        <div className="relative flex min-w-0 flex-1 items-center sm:flex-initial">
-          <Building2
-            className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
-            aria-hidden="true"
-          />
-          <label htmlFor="tenant-switcher" className="sr-only">
-            切換企業租戶
-          </label>
-          <select
-            id="tenant-switcher"
-            value={activeTenant.id}
-            onChange={(e) => onSelectTenant(e.target.value)}
-            className="h-[34px] w-full min-w-0 max-w-[168px] cursor-pointer truncate whitespace-nowrap rounded-sm border border-hairline-strong bg-surface-1 pl-8 pr-7 text-[13px] font-medium leading-[32px] text-ink transition-colors hover:bg-surface-2 sm:h-[32px] sm:w-[196px] sm:max-w-none sm:leading-[30px] [appearance:none] [-webkit-appearance:none]"
-          >
-            {tenants.map((tenant) => (
-              <option key={tenant.id} value={tenant.id}>
-                {tenant.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-ink-muted"
-            aria-hidden="true"
-          />
-        </div>
-
+        {/* Dual-Mode Gate Indicator */}
         <span
-          className={`sp-badge hidden 2xl:inline-flex shrink-0 whitespace-nowrap mono-metric ${
-            activeTenant.complianceLevel === 'high-risk'
-              ? 'border border-semantic-error-border bg-semantic-error-bg text-semantic-error'
-              : 'border border-hairline bg-surface-1 text-ink-muted'
+          title={userEmail ? `已登入帳號：${userEmail}` : '目前為公開示範假資料模式'}
+          className={`sp-badge hidden shrink-0 whitespace-nowrap border sm:inline-flex mono-metric ${
+            isLiveMode
+              ? 'border-semantic-success/40 bg-semantic-success-bg text-semantic-success'
+              : 'border-hairline bg-surface-1 text-ink-muted'
           }`}
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              activeTenant.complianceLevel === 'high-risk'
-                ? 'bg-semantic-error'
-                : 'bg-semantic-success'
+              isLiveMode ? 'bg-semantic-success' : 'bg-ink-subtle'
             }`}
           />
-          {activeTenant.complianceLevel === 'high-risk' ? '高風險硬鎖' : '一般合規'}
+          {isLiveMode ? 'LIVE 真實營運' : 'DEMO 展示模式'}
         </span>
+
+        {canSwitchTenant ? (
+          <div className="relative flex min-w-0 flex-1 items-center sm:flex-initial">
+            <Building2
+              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted"
+              aria-hidden="true"
+            />
+            <label htmlFor="tenant-switcher" className="sr-only">
+              切換企業租戶
+            </label>
+            <select
+              id="tenant-switcher"
+              value={activeTenant.id}
+              onChange={(e) => onSelectTenant(e.target.value)}
+              className="h-[34px] w-full min-w-0 max-w-[172px] cursor-pointer truncate whitespace-nowrap rounded-sm border border-hairline-strong bg-surface-1 pl-8 pr-7 text-[12px] font-medium leading-[32px] text-ink transition-colors hover:bg-surface-2 sm:h-[32px] sm:w-[200px] sm:max-w-none sm:text-[13px] sm:leading-[30px] [appearance:none] [-webkit-appearance:none]"
+            >
+              {tenants.map((tenant) => (
+                <option key={tenant.id} value={tenant.id}>
+                  {tenant.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-ink-muted"
+              aria-hidden="true"
+            />
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-center gap-1.5 rounded-sm border border-hairline bg-surface-1 px-2.5 py-1 text-[12px] font-medium text-ink">
+            <Building2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+            <span className="truncate">{activeTenant.name}</span>
+          </div>
+        )}
       </div>
 
-      {/* Center: Live Financial Reconciliation Ticker (xl+ to avoid crowding perspective switcher) */}
-      <div
-        aria-label="即時財務對帳條"
-        className="hidden items-center divide-x divide-hairline rounded-sm border border-hairline bg-surface-1 px-1.5 py-1 xl:flex"
-      >
-        <div className="flex items-baseline gap-1 px-2">
-          <span className="text-[11px] font-medium text-ink-muted">進線</span>
-          <span className="mono-metric text-[13px] font-semibold text-ink">
-            {formatNumber(report.monthlyLeads)}
-          </span>
-        </div>
-        <div className="flex items-baseline gap-1 px-2">
-          <span className="text-[11px] font-medium text-ink-muted">會議</span>
-          <span className="mono-metric text-[13px] font-semibold text-ink">
-            {formatNumber(report.bookedMeetings)}
-          </span>
-        </div>
-        <div className="flex items-baseline gap-1 px-2">
-          <span className="text-[11px] font-medium text-ink-muted">省薪</span>
-          <span className="mono-metric text-[13px] font-semibold text-semantic-success">
-            {formatNtd(report.replacedSalesSalaryNtd)}
-          </span>
-        </div>
-        <div className="flex items-baseline gap-1 px-2">
-          <span className="text-[11px] font-medium text-ink-muted">LINE 省費</span>
-          <span className="mono-metric text-[13px] font-semibold text-accent-action">
-            {formatNtd(report.lineCostSavedNtd)}
-          </span>
-        </div>
-      </div>
-
-      {/* Right: Perspective Toggle + Manual Button + Kill Switch */}
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        {/* Perspective Switcher: Boss (default minimal) vs Agency (full 6 tabs) */}
-        <div
-          role="group"
-          aria-label="視角切換"
-          className="hidden items-center rounded-sm border border-hairline bg-surface-1 p-0.5 md:inline-flex"
-        >
+      {/* Right: Manual + Admin Center (VITE_ADMIN_EMAILS only) + Login/Logout */}
+      <div className="flex shrink-0 items-center gap-2">
+        {isLiveMode && isAdmin && (
           <button
             type="button"
-            aria-pressed={viewMode === 'boss'}
-            onClick={() => onChangeViewMode('boss')}
-            className={`h-[26px] whitespace-nowrap rounded-xs px-2 text-[11px] font-medium transition-colors ${
-              viewMode === 'boss'
-                ? 'bg-primary text-on-primary'
-                : 'text-ink-muted hover:text-ink'
+            onClick={() => onNavigate('admin')}
+            className={`inline-flex h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 text-[12px] font-medium transition-transform active:scale-[0.98] sm:h-[32px] ${
+              activeTab === 'admin'
+                ? 'border-primary bg-primary text-on-primary'
+                : 'border-hairline-strong bg-surface-1 text-ink hover:bg-surface-2'
             }`}
           >
-            老闆視角
+            <Users className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">代理商管理中心</span>
+            <span className="sm:hidden">管理中心</span>
           </button>
-          <button
-            type="button"
-            aria-pressed={viewMode === 'agency'}
-            onClick={() => onChangeViewMode('agency')}
-            className={`h-[26px] whitespace-nowrap rounded-xs px-2 text-[11px] font-medium transition-colors ${
-              viewMode === 'agency'
-                ? 'bg-primary text-on-primary'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            代理商視角
-          </button>
-        </div>
+        )}
 
-        {/* Manual Drawer Trigger */}
         <button
           type="button"
           onClick={onOpenManual}
           aria-label="開啟操作手冊"
-          className="inline-flex h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border border-hairline bg-canvas px-2 text-[12px] font-medium text-ink transition-colors hover:border-hairline-strong hover:bg-surface-1 sm:px-2.5"
+          className="inline-flex h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border border-hairline bg-canvas px-2.5 text-[12px] font-medium text-ink transition-transform active:scale-[0.98] hover:border-hairline-strong hover:bg-surface-1 sm:h-[32px]"
         >
           <BookOpen className="h-3.5 w-3.5 text-ink-muted" />
           <span className="hidden sm:inline">操作手冊</span>
         </button>
 
-        <span className="hidden h-5 w-px bg-hairline sm:inline-block" aria-hidden="true" />
-
-        {/* Physical Tactile Toggle Global Kill Switch */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex items-center gap-1 text-right">
-            <ShieldAlert
-              className={`h-3.5 w-3.5 ${
-                killSwitchActive ? 'text-semantic-error' : 'text-ink-subtle'
-              }`}
-              aria-hidden="true"
-            />
-            <span
-              className={`text-[11px] font-medium sm:text-[12px] ${
-                killSwitchActive ? 'text-semantic-error' : 'text-ink-muted'
-              }`}
-            >
-              <span className="lg:hidden">煞車</span>
-              <span className="hidden lg:inline">Kill Switch</span>
-            </span>
-          </div>
-
+        {isLiveMode ? (
           <button
             type="button"
-            role="switch"
-            aria-checked={killSwitchActive}
-            aria-label={killSwitchActive ? '解除全局 Kill Switch' : '啟動全局 Kill Switch'}
-            onClick={onRequestToggleKillSwitch}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center sm:min-h-0 sm:min-w-0"
+            onClick={onSignOut}
+            className="inline-flex h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border border-hairline-strong bg-canvas px-3 text-[12px] font-medium text-ink transition-transform active:scale-[0.98] hover:bg-surface-1 sm:h-[32px]"
           >
-            <span
-              aria-hidden="true"
-              className={`relative inline-flex h-[24px] w-[44px] items-center rounded-full border transition-colors ${
-                killSwitchActive
-                  ? 'border-semantic-error bg-semantic-error'
-                  : 'border-hairline-strong bg-surface-2 hover:bg-hairline'
-              }`}
-            >
-              <span
-                className={`inline-block h-[18px] w-[18px] rounded-full bg-canvas transition-transform ${
-                  killSwitchActive ? 'translate-x-[22px]' : 'translate-x-[2px]'
-                }`}
-              />
-            </span>
+            <LogOut className="h-3.5 w-3.5 text-ink-muted" />
+            <span>登出</span>
           </button>
-        </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenLogin}
+            className="inline-flex h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-primary px-3 text-[12px] font-medium text-on-primary transition-transform active:scale-[0.98] hover:bg-primary-hover sm:h-[32px]"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            <span>老闆登入</span>
+          </button>
+        )}
       </div>
     </header>
   );

@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
 import type {
+  LiveDispatchResult,
+  LiveTenantBrainPayload,
+} from '../../services/supabaseAdapter';
+import type {
   BusinessType,
   CompanyBrain,
   ComplianceLevel,
   GeoPromptScenario,
   GrowthPhase,
   RouteTabId,
+  RoutingConfig,
   TenantWorkspaceBundle,
 } from '../../types/salespilot';
 import type { ParsedBrainResult } from '../../utils/brainParser';
@@ -17,14 +22,23 @@ import { BrainPositioningCard } from './BrainPositioningCard';
 import { BrainRedlineCard } from './BrainRedlineCard';
 import { BrainStrategyHeader } from './BrainStrategyHeader';
 import { BrainVoiceComplianceCard } from './BrainVoiceComplianceCard';
+import { LiveBrainEditorCard } from './LiveBrainEditorCard';
+import { RoutingRulesCard } from './RoutingRulesCard';
 
 interface CompanyBrainViewProps {
   bundle: TenantWorkspaceBundle;
+  isLiveMode?: boolean;
+  savingLiveBrain?: boolean;
+  liveBrainSaveResult?: LiveDispatchResult | null;
+  savingRouting?: boolean;
+  routingSaveResult?: LiveDispatchResult | null;
   killSwitchActive: boolean;
   onChangePhase: (phase: GrowthPhase) => void;
   onUpdateBusinessType: (businessType: BusinessType) => void;
   onUpdateComplianceLevel: (level: ComplianceLevel) => void;
   onUpdateBrain: (patch: Partial<CompanyBrain>) => void;
+  onSaveLiveBrain?: (payload: LiveTenantBrainPayload) => Promise<void>;
+  onSaveRouting?: (routingConfig: RoutingConfig, killSwitch: boolean) => Promise<void> | void;
   onApplyParsedResult: (result: ParsedBrainResult, websiteOverride?: string) => void;
   onSendGeoToApproval: (scenario: GeoPromptScenario) => void;
   onNavigate: (tab: RouteTabId) => void;
@@ -32,11 +46,18 @@ interface CompanyBrainViewProps {
 
 export function CompanyBrainView({
   bundle,
+  isLiveMode = false,
+  savingLiveBrain = false,
+  liveBrainSaveResult = null,
+  savingRouting = false,
+  routingSaveResult = null,
   killSwitchActive,
   onChangePhase,
   onUpdateBusinessType,
   onUpdateComplianceLevel,
   onUpdateBrain,
+  onSaveLiveBrain,
+  onSaveRouting,
   onApplyParsedResult,
   onSendGeoToApproval,
   onNavigate,
@@ -68,6 +89,29 @@ export function CompanyBrainView({
         killSwitchActive={killSwitchActive}
         onChangePhase={onChangePhase}
       />
+
+      {/* LIVE Mode Cloud Company Brain Direct Editor (Supabase tenants) */}
+      {isLiveMode && onSaveLiveBrain && (
+        <LiveBrainEditorCard
+          tenant={bundle.tenant}
+          brain={bundle.brain}
+          saving={savingLiveBrain}
+          saveResult={liveBrainSaveResult}
+          onSaveToCloud={onSaveLiveBrain}
+        />
+      )}
+
+      {/* Pillar 2: Zero-Cost Smart Routing & Safety Kill Switch Rules */}
+      {onSaveRouting && (
+        <RoutingRulesCard
+          tenant={bundle.tenant}
+          isLiveMode={isLiveMode}
+          killSwitchActive={killSwitchActive}
+          saving={savingRouting}
+          saveResult={routingSaveResult}
+          onSaveRouting={onSaveRouting}
+        />
+      )}
 
       {/* 2. Multi-Source Ingest Panel (URL / FileReader / Narrative + 3s 4-step parser) */}
       <BrainIngestPanel

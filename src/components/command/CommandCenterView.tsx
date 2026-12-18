@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { scanComplianceAndTone } from '../../services/complianceEngine';
 import { auditHeadlineAndCreative } from '../../services/headlineAudit';
+import { evaluateLeadIntent } from '../../services/leadIntentScoring';
 import type {
   ApprovalTask,
   LeadItem,
@@ -238,6 +239,7 @@ export function CommandCenterView({
     approvals.find((a) => a.status === 'pending')?.id ?? approvals[0]?.id ?? '',
   );
   const [queueFilter, setQueueFilter] = useState<'pending' | 'all'>('pending');
+  const [highIntentOnly, setHighIntentOnly] = useState(false);
   const [editingApprovalId, setEditingApprovalId] = useState<string | null>(null);
   const [editDraftText, setEditDraftText] = useState('');
   const [linePreviewOpen, setLinePreviewOpen] = useState(false);
@@ -306,6 +308,23 @@ export function CommandCenterView({
     if (queueFilter === 'all') return approvals;
     return approvals.filter((item) => item.status === 'pending');
   }, [approvals, queueFilter]);
+
+  const evaluatedLeads = useMemo(() => {
+    return leads.map((lead) => ({
+      lead,
+      intent: evaluateLeadIntent({
+        text: `${lead.contextLabel} ${lead.inquirySummary}`,
+        icpGrade: lead.icpGrade,
+        stage: lead.stage,
+        hasStitchedIdentity: lead.identityStitchStatus === 'matched_line_email',
+      }),
+    }));
+  }, [leads]);
+
+  const highIntentCount = evaluatedLeads.filter((e) => e.intent.level === 'high').length;
+  const displayedLeads = highIntentOnly
+    ? evaluatedLeads.filter((e) => e.intent.level === 'high')
+    : evaluatedLeads;
 
   const activeLead = leads.find((l) => l.id === selectedLeadId) ?? leads[0] ?? null;
   const activeApproval =
@@ -452,9 +471,22 @@ export function CommandCenterView({
   };
 
   const activeApprovalScan = activeApproval ? getLiveScan(activeApproval.content) : null;
+  const activePendingApproval =
+    activeApproval && activeApproval.status === 'pending'
+      ? activeApproval
+      : approvals.find((a) => a.status === 'pending') ?? null;
+  const activePendingScan = activePendingApproval
+    ? getLiveScan(activePendingApproval.content)
+    : null;
+  const activePendingHardLocked = Boolean(
+    activePendingApproval &&
+      activePendingScan &&
+      activePendingScan.status === 'hard_locked' &&
+      !activePendingApproval.liabilityAcknowledged,
+  );
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-4">
+    <div className="mx-auto w-full max-w-[1440px] space-y-4 pb-20 md:pb-0">
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3.5">
         <div>
@@ -584,67 +616,103 @@ export function CommandCenterView({
 
       {/* 3-Column Command Center Grid: 25% / 45% / 30% on Desktop */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(250px,25%)_minmax(0,45%)_minmax(270px,30%)]">
-        {/* LEFT COLUMN (25%): Real-time Incoming Lead Radar */}
-        <section aria-label="即時進線雷達" className="sp-card flex flex-col p-4">
-          <div className="flex items-center justify-between border-b border-hairline pb-2.5">
-            <h2 className="text-[14px] font-semibold text-ink">即時進線雷達</h2>
-            <span className="mono-metric text-[12px] text-ink-muted">{leads.length} 筆</span>
+        {/* LEFT COLUMN (25%): Real-time Incoming Lead Radar with Intent Scoring */}
+        <section aria-label="即時進線與意圖分級雷達" className="sp-card flex flex-col p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
+            <h2 className="text-[14px] font-semibold text-ink">潛客意圖分級雷達</h2>
+            <div className="inline-flex rounded-sm border border-hairline bg-surface-1 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setHighIntentOnly(false)}
+                className={`h-[24px] rounded-xs px-2 font-medium ${
+                  !highIntentOnly ? 'bg-canvas text-ink' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                全部 ({leads.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setHighIntentOnly(true)}
+                className={`h-[24px] rounded-xs px-2 font-medium ${
+                  highIntentOnly
+                    ? 'bg-semantic-error-bg text-semantic-error'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                只看高意圖 ({highIntentCount})
+              </button>
+            </div>
           </div>
 
           <div className="mt-3 space-y-2">
-            {leads.map((lead) => {
-              const isSelected = activeLead?.id === lead.id;
-              const liveSec = countdownMap[lead.id] ?? lead.responseCountdownSec;
-              return (
-                <button
-                  key={lead.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedLeadId(lead.id);
-                    const linkedApproval = approvals.find((a) => a.leadId === lead.id);
-                    if (linkedApproval) setSelectedApprovalId(linkedApproval.id);
-                  }}
-                  className={`flex w-full items-start gap-2.5 rounded-md border p-3 text-left transition-colors ${
-                    isSelected
-                      ? 'border-primary bg-surface-1'
-                      : 'border-hairline bg-canvas hover:bg-surface-1/70'
-                  }`}
-                >
-                  <CountdownRing seconds={liveSec} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="truncate text-[13px] font-semibold text-ink">
-                        {lead.name}
-                      </span>
-                      <span className="mono-metric shrink-0 rounded-xs bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-on-primary">
-                        ICP {lead.icpGrade}
-                      </span>
+            {displayedLeads.length === 0 ? (
+              <div className="rounded-md border border-dashed border-hairline-strong bg-surface-1 p-4 text-center text-[12px] text-ink-muted">
+                目前沒有符合「高意圖」條件的潛客，可切回「全部」檢視所有進線。
+              </div>
+            ) : (
+              displayedLeads.map(({ lead, intent }) => {
+                const isSelected = activeLead?.id === lead.id;
+                const liveSec = countdownMap[lead.id] ?? lead.responseCountdownSec;
+                const intentBadgeClass =
+                  intent.level === 'high'
+                    ? 'border-semantic-error-border bg-semantic-error-bg text-semantic-error'
+                    : intent.level === 'medium'
+                      ? 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
+                      : 'border-hairline bg-surface-1 text-ink-muted';
+
+                return (
+                  <button
+                    key={lead.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLeadId(lead.id);
+                      const linkedApproval = approvals.find((a) => a.leadId === lead.id);
+                      if (linkedApproval) setSelectedApprovalId(linkedApproval.id);
+                    }}
+                    className={`flex w-full items-start gap-2.5 rounded-md border p-3 text-left transition-colors ${
+                      isSelected
+                        ? 'border-primary bg-surface-1'
+                        : 'border-hairline bg-canvas hover:bg-surface-1/70'
+                    }`}
+                  >
+                    <CountdownRing seconds={liveSec} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate text-[13px] font-semibold text-ink">
+                          {lead.name}
+                        </span>
+                        <span className="mono-metric shrink-0 text-[11px] font-semibold text-ink-muted">
+                          {intent.score}分
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-[12px] text-ink-muted">
+                        {lead.contextLabel}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                        <span
+                          className={`rounded-xs border px-1.5 py-0.5 text-[10px] font-semibold ${intentBadgeClass}`}
+                        >
+                          {intent.label}
+                        </span>
+                        <span
+                          className={`rounded-xs border px-1.5 py-0.5 text-[10px] font-medium ${
+                            lead.identityStitchStatus === 'matched_line_email'
+                              ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                              : 'border-hairline bg-canvas text-ink-muted'
+                          }`}
+                        >
+                          {lead.identityStitchStatus === 'matched_line_email'
+                            ? 'LINE+Email'
+                            : lead.identityStitchStatus === 'line_only'
+                              ? 'LINE'
+                              : 'Email'}
+                        </span>
+                      </div>
                     </div>
-                    <p className="mt-0.5 line-clamp-1 text-[12px] text-ink-muted">
-                      {lead.contextLabel}
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                      <span className="rounded-xs border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] text-ink-muted">
-                        {lead.source}
-                      </span>
-                      <span
-                        className={`rounded-xs border px-1.5 py-0.5 text-[10px] font-medium ${
-                          lead.identityStitchStatus === 'matched_line_email'
-                            ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
-                            : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
-                        }`}
-                      >
-                        {lead.identityStitchStatus === 'matched_line_email'
-                          ? 'LINE+Email 已歸戶'
-                          : lead.identityStitchStatus === 'line_only'
-                            ? '僅 LINE'
-                            : '僅 Email'}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })
+            )}
           </div>
         </section>
 
@@ -716,7 +784,26 @@ export function CommandCenterView({
             </div>
           )}
 
-          {visibleApprovals.length === 0 ? (
+          {syncLoading && visibleApprovals.length === 0 ? (
+            <div aria-label="正在載入雲端審批草稿" className="mt-3 space-y-3">
+              {[0, 1].map((idx) => (
+                <div
+                  key={idx}
+                  className="rounded-md border border-hairline bg-canvas p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-4 w-36 rounded-xs bg-surface-2" />
+                    <div className="h-5 w-28 rounded-xs bg-surface-1" />
+                  </div>
+                  <div className="h-16 w-full rounded-sm bg-surface-1" />
+                  <div className="flex gap-2">
+                    <div className="h-8 w-28 rounded-sm bg-surface-2" />
+                    <div className="h-8 w-20 rounded-sm bg-surface-1" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : visibleApprovals.length === 0 ? (
             <div className="mt-4 rounded-md border border-dashed border-hairline-strong bg-surface-1 px-5 py-8 text-center">
               <CheckCircle2 className="mx-auto h-7 w-7 text-semantic-success" />
               <p className="mt-2.5 text-[15px] font-semibold text-ink">
@@ -820,30 +907,58 @@ export function CommandCenterView({
                     {/* Draft Content or Inline Editor */}
                     <div className="mt-3">
                       {isEditing ? (
-                        <div className="space-y-2">
-                          <textarea
-                            rows={4}
-                            value={editDraftText}
-                            onChange={(e) => setEditDraftText(e.target.value)}
-                            className="w-full rounded-sm border border-accent-action bg-canvas p-2.5 text-[13px] leading-relaxed text-ink"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingApprovalId(null)}
-                              className="h-[30px] rounded-sm border border-hairline bg-canvas px-3 text-[12px] text-ink-muted"
-                            >
-                              取消
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSaveEdit(task)}
-                              className="h-[30px] rounded-sm bg-primary px-3 text-[12px] font-medium text-on-primary"
-                            >
-                              儲存並重掃合規
-                            </button>
-                          </div>
-                        </div>
+                        (() => {
+                          const liveEditScan = getLiveScan(editDraftText);
+                          return (
+                            <div className="space-y-2">
+                              <textarea
+                                rows={4}
+                                value={editDraftText}
+                                onChange={(e) => setEditDraftText(e.target.value)}
+                                className={`w-full rounded-sm border bg-canvas p-2.5 text-[13px] leading-relaxed text-ink ${
+                                  liveEditScan.flaggedTerms.length > 0
+                                    ? 'border-semantic-error'
+                                    : 'border-accent-action'
+                                }`}
+                              />
+                              {liveEditScan.flaggedTerms.length > 0 ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xs border border-semantic-error-border bg-semantic-error-bg px-2.5 py-1.5 text-[11px] font-medium text-semantic-error">
+                                  <span>
+                                    編輯即時警告：命中禁語「
+                                    {liveEditScan.flaggedTerms.map((h) => h.term).join('、')}」
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditDraftText(liveEditScan.rewrittenFullText)}
+                                    className="rounded-xs border border-hairline-strong bg-canvas px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-surface-1"
+                                  >
+                                    立即改寫安全詞
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="text-[11px] font-medium text-semantic-success">
+                                  即時禁語黑名單掃描通過
+                                </div>
+                              )}
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingApprovalId(null)}
+                                  className="h-[32px] rounded-sm border border-hairline bg-canvas px-3 text-[12px] text-ink-muted"
+                                >
+                                  取消
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEdit(task)}
+                                  className="h-[32px] rounded-sm bg-primary px-3 text-[12px] font-medium text-on-primary"
+                                >
+                                  儲存並套用
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()
                       ) : (
                         <p className="whitespace-pre-line rounded-sm border border-hairline bg-surface-1 p-3 text-[13px] leading-relaxed text-ink">
                           {task.content}
@@ -1163,6 +1278,59 @@ export function CommandCenterView({
           )}
         </section>
       </div>
+
+      {/* Mobile One-Handed Sticky Approval Bar (< 768px) */}
+      {activePendingApproval && (
+        <div
+          aria-label="手機單手快速審批列"
+          className="no-print fixed inset-x-0 bottom-[60px] z-20 border-t border-hairline bg-canvas px-4 py-2.5 md:hidden"
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+            <span className="truncate font-medium text-ink">
+              目前草稿：{activePendingApproval.leadName}
+            </span>
+            <span className="mono-metric shrink-0 text-ink-subtle">
+              {activePendingHardLocked
+                ? '法規硬鎖中'
+                : killSwitchActive
+                  ? '緊急煞車中'
+                  : activePendingApproval.channel}
+            </span>
+          </div>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <button
+              type="button"
+              disabled={
+                activePendingHardLocked ||
+                killSwitchActive ||
+                dispatchingTaskId === activePendingApproval.id
+              }
+              aria-disabled={
+                activePendingHardLocked ||
+                killSwitchActive ||
+                dispatchingTaskId === activePendingApproval.id
+              }
+              onClick={() => handleApproveTask(activePendingApproval)}
+              className="sp-btn-primary min-h-[44px] w-full text-[13px]"
+            >
+              {dispatchingTaskId === activePendingApproval.id
+                ? '正在發送 LINE...'
+                : killSwitchActive
+                  ? '緊急煞車已鎖定'
+                  : activePendingHardLocked
+                    ? '請先解除法規硬鎖'
+                    : '批准並發送 LINE'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStartEdit(activePendingApproval)}
+              className="sp-btn-secondary min-h-[44px] px-3 text-[13px]"
+            >
+              編輯草稿
+            </button>
+          </div>
+        </div>
+      )}
 
       <MobileLinePreviewDialog
         open={linePreviewOpen}

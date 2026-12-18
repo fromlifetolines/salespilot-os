@@ -1,0 +1,83 @@
+{
+  "name": "SalesPilot #3 - AI 廣告彈藥庫 3 切角生成代理（獨立場景，不影響 #1/#2）",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": { "x": 0, "y": 0 },
+        "notes": "接收前端 POST：{ tenant_key, brand_name, platform, goal, offer, positioning, summary, pricing_rules, forbidden_words }"
+      }
+    },
+    {
+      "id": 2,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": true
+      },
+      "mapper": {
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "method": "post",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer <PASTE_YOUR_GEMINI_API_KEY_HERE>"
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"model\":\"gemini-2.5-flash\",\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"system\",\"content\":\"你是台灣資深效能廣告策略師。請嚴格遵守 2026 Meta Andromeda 反重複原則，輸出 JSON 物件 {\\\"variants\\\":[{\\\"angle\\\":\\\"pain_point|contrarian|social_proof\\\",\\\"angleLabel\\\":\\\"...\\\",\\\"headline\\\":\\\"...\\\",\\\"body\\\":\\\"...\\\",\\\"cta\\\":\\\"...\\\"}]} 共 3 組完全不同結構的繁體中文廣告文案，絕不可使用以下禁語：{{1.forbidden_words}}。\"},{\"role\":\"user\",\"content\":\"品牌：{{1.brand_name}}｜平台：{{1.platform}}｜目標：{{1.goal}}｜主打：{{1.offer}}｜定位：{{1.positioning}}｜報價原則：{{1.pricing_rules}}\"}]}",
+        "parseResponse": true,
+        "evaluateAllStatesAsErrors": true
+      },
+      "metadata": {
+        "designer": { "x": 320, "y": 0 },
+        "notes": "僅於此處填入您的 Gemini API Key；已開啟 Evaluate all states as errors"
+      }
+    },
+    {
+      "id": 3,
+      "module": "gateway:WebhookRespond",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "status": "200",
+        "body": "{{2.data.choices[1].message.content}}",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "name": "Access-Control-Allow-Origin",
+            "value": "*"
+          }
+        ]
+      },
+      "metadata": {
+        "designer": { "x": 640, "y": 0 },
+        "notes": "直接回傳 JSON 給前端廣告彈藥庫渲染 3 張擬真預覽卡"
+      }
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "sequential": false
+    }
+  }
+}

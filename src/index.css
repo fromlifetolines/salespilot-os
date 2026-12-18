@@ -35,7 +35,7 @@
 
   body {
     margin: 0;
-    min-height: 100vh;
+    min-height: 100dvh;
     background-color: var(--color-surface-1);
     color: var(--color-ink);
     font-size: 14px;
@@ -43,8 +43,19 @@
   }
 
   *:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-accent-action);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -92,7 +103,7 @@ dialog::backdrop {
 
   .sp-btn-primary {
     height: 36px;
-    padding: 0 14px;
+    padding: 0 16px;
     border-radius: 6px;
     background-color: var(--color-primary);
     color: var(--color-on-primary);
@@ -101,17 +112,23 @@ dialog::backdrop {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    transition: background-color 140ms ease;
+    gap: 8px;
+    transition: transform 120ms ease, opacity 120ms ease;
   }
 
-  .sp-btn-primary:hover:not(:disabled) {
-    background-color: var(--color-primary-hover);
+  .sp-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .sp-btn-primary:disabled,
+  .sp-btn-primary[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .sp-btn-secondary {
     height: 36px;
-    padding: 0 14px;
+    padding: 0 16px;
     border-radius: 6px;
     background-color: var(--color-canvas);
     border: 1px solid var(--color-hairline);
@@ -121,18 +138,23 @@ dialog::backdrop {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    transition: background-color 140ms ease, border-color 140ms ease;
+    gap: 8px;
+    transition: transform 120ms ease, opacity 120ms ease;
   }
 
-  .sp-btn-secondary:hover:not(:disabled) {
-    background-color: var(--color-surface-1);
-    border-color: var(--color-hairline-strong);
+  .sp-btn-secondary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .sp-btn-secondary:disabled,
+  .sp-btn-secondary[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .sp-btn-danger {
     height: 36px;
-    padding: 0 14px;
+    padding: 0 16px;
     border-radius: 6px;
     background-color: var(--color-semantic-error-bg);
     border: 1px solid var(--color-semantic-error-border);
@@ -142,13 +164,34 @@ dialog::backdrop {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    transition: background-color 140ms ease, border-color 140ms ease;
+    gap: 8px;
+    transition: transform 120ms ease, opacity 120ms ease;
   }
 
-  .sp-btn-danger:hover:not(:disabled) {
-    background-color: var(--color-semantic-error-bg-hover);
-    border-color: var(--color-semantic-error-border-hover);
+  .sp-btn-danger:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .sp-btn-danger:disabled,
+  .sp-btn-danger[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  @media (hover: hover) {
+    .sp-btn-primary:hover:not(:disabled) {
+      background-color: var(--color-primary-hover);
+    }
+
+    .sp-btn-secondary:hover:not(:disabled) {
+      background-color: var(--color-surface-1);
+      border-color: var(--color-hairline-strong);
+    }
+
+    .sp-btn-danger:hover:not(:disabled) {
+      background-color: var(--color-semantic-error-bg-hover);
+      border-color: var(--color-semantic-error-border-hover);
+    }
   }
 
   .sp-badge {

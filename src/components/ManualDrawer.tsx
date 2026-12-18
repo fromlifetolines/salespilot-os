@@ -135,15 +135,15 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
             </p>
             <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="rounded-md border border-hairline bg-surface-1 p-3">
-                <div className="text-[12px] font-semibold text-ink">老闆視角（極簡，預設）</div>
+                <div className="text-[12px] font-semibold text-ink">DEMO 展示模式（預設）</div>
                 <p className="mt-1 text-[12px] text-ink-muted">
-                  只留下每天會用到的 3 個頁面：企業大腦、業務指揮台、CEO 月報，免除設定干擾。
+                  未登入時自動載入本機範例資料，零真實資料庫查詢，確保公開網址無個資風險。
                 </p>
               </div>
               <div className="rounded-md border border-hairline bg-surface-1 p-3">
-                <div className="text-[12px] font-semibold text-ink">代理商視角（完整）</div>
+                <div className="text-[12px] font-semibold text-ink">LIVE 真實營運（登入解鎖）</div>
                 <p className="mt-1 text-[12px] text-ink-muted">
-                  顯示全部 6 個分頁，開放 AI 員工授權、LINE 省費／禁語雷達與 Make／BYOK 接線。
+                  透過 Supabase Auth 登入後讀寫真實租戶資料，管理員信箱另行解鎖代理商管理中心。
                 </p>
               </div>
             </div>
@@ -185,9 +185,9 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
             </div>
           </section>
 
-          {/* 6-Tab Plain Explanation Table */}
+          {/* 4-Pillar + Admin Plain Explanation Table */}
           <section>
-            <h2 className="text-[14px] font-semibold text-ink">三、6 大分頁人話說明表</h2>
+            <h2 className="text-[14px] font-semibold text-ink">三、四大核心支柱與管理專區說明表</h2>
             <div className="mt-2 overflow-hidden rounded-md border border-hairline">
               <table className="w-full border-collapse text-left text-[12px]">
                 <thead>
@@ -211,7 +211,7 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
                               : 'bg-surface-1 text-ink-subtle'
                           }`}
                         >
-                          {row.bossVisible ? '老闆極簡可見' : '代理商完整可見'}
+                          {row.bossVisible ? '老闆可用' : '僅授權管理員'}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 leading-relaxed text-ink-muted">

@@ -12,13 +12,40 @@ export type GrowthPhase = 1 | 2 | 3;
 
 export type ViewPerspective = 'boss' | 'agency';
 
-export type RouteTabId =
-  | 'brain'
-  | 'command'
-  | 'agents'
-  | 'tools'
-  | 'reports'
-  | 'architecture';
+export type RouteTabId = 'brain' | 'command' | 'ads' | 'reports' | 'admin';
+
+export type RoutingInterceptTrigger =
+  | 'pricing_inquiry'
+  | 'booking_or_deal'
+  | 'complaint_negative'
+  | 'forbidden_word_hit';
+
+export interface RoutingConfig {
+  enableZeroCostReply: boolean;
+  interceptTriggers: RoutingInterceptTrigger[];
+}
+
+export type AdPlatform = 'meta_fb_ig' | 'google_search' | 'line_broadcast';
+
+export type AdGoal = 'lead_inquiry' | 'promo_conversion' | 'pain_awakening';
+
+export type AdAngleType = 'pain_point' | 'contrarian' | 'social_proof';
+
+export interface AdCampaignItem {
+  id: string;
+  tenantKey: string;
+  platform: AdPlatform;
+  goal: AdGoal;
+  angle: AdAngleType;
+  angleLabel: string;
+  headline: string;
+  body: string;
+  cta: string;
+  status: 'draft' | 'ready' | 'archived';
+  createdAt: string;
+}
+
+export type LeadIntentLevel = 'high' | 'medium' | 'general';
 
 export type AgentCode = 'A01' | 'A02' | 'A03' | 'A04' | 'A05';
 
@@ -68,6 +95,9 @@ export interface Tenant {
   complianceNote: string;
   phase: GrowthPhase;
   avgOrderValueNtd: number;
+  killSwitch?: boolean;
+  lineChannelStatus?: string;
+  routingConfig?: RoutingConfig;
   lineQuota: LineQuotaStatus;
   integrations: IntegrationPreview;
 }
@@ -204,6 +234,7 @@ export interface ApprovalTask {
   replyToken?: string | null;
   supabaseRowId?: string;
   dispatchStatusNote?: string;
+  sentAt?: string | null;
   status: 'pending' | 'approved' | 'edited' | 'rejected' | 'handoff_human';
   createdAt: string;
 }
@@ -254,6 +285,7 @@ export interface TenantWorkspaceBundle {
   agents: AiAgent[];
   leads: LeadItem[];
   approvals: ApprovalTask[];
+  adCampaigns?: AdCampaignItem[];
   report: MonthlyReport;
 }
 

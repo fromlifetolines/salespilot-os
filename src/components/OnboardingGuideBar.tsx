@@ -13,9 +13,10 @@ const GUIDE_STEPS: ReadonlyArray<{
   label: string;
   tab: RouteTabId;
 }> = [
-  { stepNum: '①', label: '餵公司資料', tab: 'brain' },
-  { stepNum: '②', label: '批一則 AI 回覆', tab: 'command' },
-  { stepNum: '③', label: '看省下多少錢', tab: 'reports' },
+  { stepNum: '1', label: '設定企業大腦', tab: 'brain' },
+  { stepNum: '2', label: '審批 LINE 回覆', tab: 'command' },
+  { stepNum: '3', label: '產出廣告切角', tab: 'ads' },
+  { stepNum: '4', label: '看真實戰報', tab: 'reports' },
 ];
 
 export function OnboardingGuideBar({
@@ -26,14 +27,14 @@ export function OnboardingGuideBar({
 }: OnboardingGuideBarProps) {
   return (
     <div
-      aria-label="3 步通關引導條"
-      className="no-print border-b border-hairline bg-canvas px-3 py-1.5 sm:px-4"
+      aria-label="4 步通關引導條"
+      className="no-print border-b border-hairline bg-canvas px-3 py-2 sm:px-4"
     >
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink">
             <Compass className="h-3.5 w-3.5 text-accent-action" />
-            3 步通關引導
+            快速上手路線
           </span>
 
           {!collapsed && (
@@ -45,13 +46,13 @@ export function OnboardingGuideBar({
                     <button
                       type="button"
                       onClick={() => onNavigate(step.tab)}
-                      className={`inline-flex h-[28px] items-center gap-1 rounded-sm border px-2.5 text-[12px] font-medium transition-colors ${
+                      className={`inline-flex h-[28px] items-center gap-1.5 rounded-sm border px-2.5 text-[12px] font-medium transition-transform active:scale-[0.98] ${
                         isActive
                           ? 'border-primary bg-primary text-on-primary'
                           : 'border-hairline bg-surface-1 text-ink hover:border-hairline-strong hover:bg-surface-2'
                       }`}
                     >
-                      <span>{step.stepNum}</span>
+                      <span className="mono-metric text-[11px] opacity-80">{step.stepNum}.</span>
                       <span>{step.label}</span>
                     </button>
                     {idx < GUIDE_STEPS.length - 1 && (
@@ -72,12 +73,12 @@ export function OnboardingGuideBar({
         >
           {collapsed ? (
             <>
-              展開 3 步導覽
+              展開導覽
               <ChevronDown className="h-3.5 w-3.5" />
             </>
           ) : (
             <>
-              收合引導
+              收合導覽
               <ChevronUp className="h-3.5 w-3.5" />
             </>
           )}

@@ -1,12 +1,16 @@
 import { createInitialMockState } from '../data/mockTenants';
 import { computeReadinessScore } from '../utils/brainParser';
+import { DEFAULT_ROUTING_CONFIG } from './supabaseAdapter';
 import type {
+  AdCampaignItem,
   AgentMode,
   ApprovalTask,
   CompanyBrain,
+  ComplianceLevel,
   GrowthPhase,
   IntegrationPreview,
   LeadItem,
+  RoutingConfig,
   SalesPilotStoreState,
   Tenant,
   TenantWorkspaceBundle,
@@ -63,6 +67,23 @@ export interface SalesPilotDataAdapter {
     tenantId: string,
     patch: Partial<IntegrationPreview>,
   ): SalesPilotStoreState;
+  updateTenantRouting(
+    tenantId: string,
+    routingConfig: RoutingConfig,
+    killSwitch?: boolean,
+  ): SalesPilotStoreState;
+  addAdCampaign(
+    tenantId: string,
+    item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
+  ): SalesPilotStoreState;
+  deleteAdCampaign(tenantId: string, campaignId: string): SalesPilotStoreState;
+  createDemoTenant(payload: {
+    name: string;
+    tenantKey: string;
+    industry: string;
+    complianceLevel: ComplianceLevel;
+    forbiddenWords: string[];
+  }): SalesPilotStoreState;
   toggleAgent(tenantId: string, agentId: string, enabled: boolean): SalesPilotStoreState;
   setAgentMode(tenantId: string, agentId: string, mode: AgentMode): SalesPilotStoreState;
   updateApprovalStatus(
@@ -489,6 +510,133 @@ export class MockAdapter implements SalesPilotDataAdapter {
             },
           },
         },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  updateTenantRouting(
+    tenantId: string,
+    routingConfig: RoutingConfig,
+    killSwitch?: boolean,
+  ): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      globalKillSwitch:
+        typeof killSwitch === 'boolean' ? killSwitch : this.state.globalKillSwitch,
+      killSwitchTriggeredAt:
+        typeof killSwitch === 'boolean'
+          ? killSwitch
+            ? formatNowTimestamp()
+            : null
+          : this.state.killSwitchTriggeredAt,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          tenant: {
+            ...target.tenant,
+            routingConfig,
+            killSwitch:
+              typeof killSwitch === 'boolean' ? killSwitch : target.tenant.killSwitch,
+          },
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  addAdCampaign(
+    tenantId: string,
+    item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
+  ): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const created: AdCampaignItem = {
+      ...item,
+      id: `ad-demo-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      tenantKey: target.tenant.tenantKey ?? tenantId,
+      createdAt: formatNowTimestamp().slice(0, 16),
+    };
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          adCampaigns: [created, ...(target.adCampaigns ?? [])],
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  deleteAdCampaign(tenantId: string, campaignId: string): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          adCampaigns: (target.adCampaigns ?? []).filter((c) => c.id !== campaignId),
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  createDemoTenant(payload: {
+    name: string;
+    tenantKey: string;
+    industry: string;
+    complianceLevel: ComplianceLevel;
+    forbiddenWords: string[];
+  }): SalesPilotStoreState {
+    const cleanKey = payload.tenantKey.trim().toLowerCase();
+    const template = Object.values(this.state.tenants)[0];
+    const createdBundle: TenantWorkspaceBundle = {
+      ...deepClone(template),
+      tenant: {
+        ...deepClone(template.tenant),
+        id: cleanKey,
+        tenantKey: cleanKey,
+        name: payload.name.trim(),
+        shortName: payload.name.trim().slice(0, 8),
+        industry: payload.industry,
+        complianceLevel: payload.complianceLevel,
+        routingConfig: { ...DEFAULT_ROUTING_CONFIG },
+        killSwitch: false,
+        lineChannelStatus: 'pending_setup',
+      },
+      brain: {
+        ...deepClone(template.brain),
+        tenantId: cleanKey,
+        positioning: `${payload.name.trim()}｜${payload.industry}專業服務`,
+        summary: `${payload.name.trim()}（${payload.industry}），剛透過代理商管理中心開通。`,
+        brandVoice: {
+          ...deepClone(template.brain.brandVoice),
+          forbiddenWords: payload.forbiddenWords,
+        },
+        lastUpdatedAt: formatNowTimestamp().slice(0, 16),
+      },
+      leads: [],
+      approvals: [],
+      adCampaigns: [],
+    };
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      activeTenantId: cleanKey,
+      tenants: {
+        ...this.state.tenants,
+        [cleanKey]: createdBundle,
       },
     };
     this.persist(next);

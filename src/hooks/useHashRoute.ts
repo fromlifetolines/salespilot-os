@@ -4,10 +4,9 @@ import type { RouteTabId } from '../types/salespilot';
 export const VALID_ROUTES: readonly RouteTabId[] = [
   'brain',
   'command',
-  'agents',
-  'tools',
+  'ads',
   'reports',
-  'architecture',
+  'admin',
 ] as const;
 
 const DEFAULT_ROUTE: RouteTabId = 'brain';

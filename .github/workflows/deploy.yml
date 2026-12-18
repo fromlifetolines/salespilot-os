@@ -32,6 +32,13 @@ jobs:
         run: npm ci
 
       - name: Typecheck and build production bundle
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_DEFAULT_TENANT_KEY: ${{ vars.VITE_DEFAULT_TENANT_KEY }}
+          VITE_MAKE_APPROVE_WEBHOOK_URL: ${{ vars.VITE_MAKE_APPROVE_WEBHOOK_URL }}
+          VITE_MAKE_AD_GEN_WEBHOOK_URL: ${{ vars.VITE_MAKE_AD_GEN_WEBHOOK_URL }}
+          VITE_ADMIN_EMAILS: ${{ vars.VITE_ADMIN_EMAILS }}
         run: npm run build
 
       - name: Configure GitHub Pages

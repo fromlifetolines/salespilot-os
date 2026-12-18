@@ -112,15 +112,15 @@
 
 ---
 
-## 4. Supabase RLS 安全檢核與一鍵 SQL
+## 4. Supabase RLS 安全檢核與正式登入型 SQL（Phase 2B）
 
-### 安全風險提醒
-公開前端（GitHub Pages 靜態頁）使用 `VITE_SUPABASE_ANON_KEY` 時，任何訪客都可從瀏覽器開發者工具看到該金鑰。因此：
-- **禁止**對正式客戶資料表開放無條件 `USING (true)` 全表匿名讀寫。
-- **Phase 2A 單租戶內測（`demo_01` 沙盒驗證）**：僅限本機 `.env.local` 實測時，可先套用下方「限縮至 `tenant_key = 'demo_01'`」的過渡 Policy，並於 GitHub Pages 公開展示頁維持 `VITE_DATA_MODE=mock`。
-- **Phase 2B 正式多租戶上線**：務必啟用 Supabase Auth（Email / Magic Link 登入），改以 `auth.jwt() ->> 'tenant_key'` 綁定 RLS，杜絕跨租戶與匿名存取。
+### 雙模式門禁安全架構（Option C）
+公開網址（`https://fromlifetolines.github.io/salespilot-os/`）採用 **DEMO / LIVE 雙模式門禁**：
+- **未登入訪客（預設 `DEMO 展示模式`）**：強制使用本機 `MockAdapter`，不發出任何 Supabase 業務資料查詢。
+- **已登入老闆（`LIVE 真實營運`）**：透過 Supabase Auth（Email + Password，關閉自助註冊）取得 JWT `access_token`，始由前端以 `authenticated` 身分讀寫 `tenants`、`leads`、`approval_tasks`。
+- **Make.com Scenario #1 / #2**：於伺服器端使用 `service_role` / `sb_secret_` 繞過 RLS 寫入，不受前端登入門禁影響。
 
-### 一鍵執行 SQL（貼入 Supabase SQL Editor）
+### 一鍵執行正式登入型 RLS SQL（取代 Phase 2A 免登入過渡規則）
 
 ```sql
 -- 1. 確保三張核心資料表皆開啟 RLS
@@ -128,32 +128,56 @@ ALTER TABLE public.tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.leads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.approval_tasks ENABLE ROW LEVEL SECURITY;
 
--- 2. Phase 2A 本機內測過渡 Policy（嚴格限縮僅限 demo_01 測試租戶）
--- 注意：正式上線前請移除 anon policy，改用下方 authenticated JWT policy
+-- 2. 移除所有舊版允許未登入 (anon) 讀寫的過渡 Policy
 DROP POLICY IF EXISTS "demo01_read_tenants" ON public.tenants;
-CREATE POLICY "demo01_read_tenants"
-  ON public.tenants FOR SELECT TO anon, authenticated
-  USING (tenant_key = 'demo_01');
-
 DROP POLICY IF EXISTS "demo01_read_leads" ON public.leads;
-CREATE POLICY "demo01_read_leads"
-  ON public.leads FOR SELECT TO anon, authenticated
-  USING (tenant_key = 'demo_01');
-
 DROP POLICY IF EXISTS "demo01_read_tasks" ON public.approval_tasks;
-CREATE POLICY "demo01_read_tasks"
-  ON public.approval_tasks FOR SELECT TO anon, authenticated
+DROP POLICY IF EXISTS "demo01_update_tasks" ON public.approval_tasks;
+
+-- 3. 正式登入型 Policy：僅限已透過 Supabase Auth 登入的 authenticated 使用者存取 demo_01
+DROP POLICY IF EXISTS "auth_demo01_select_tenants" ON public.tenants;
+CREATE POLICY "auth_demo01_select_tenants"
+  ON public.tenants FOR SELECT TO authenticated
   USING (tenant_key = 'demo_01');
 
-DROP POLICY IF EXISTS "demo01_update_tasks" ON public.approval_tasks;
-CREATE POLICY "demo01_update_tasks"
-  ON public.approval_tasks FOR UPDATE TO anon, authenticated
+DROP POLICY IF EXISTS "auth_demo01_update_tenants" ON public.tenants;
+CREATE POLICY "auth_demo01_update_tenants"
+  ON public.tenants FOR UPDATE TO authenticated
   USING (tenant_key = 'demo_01')
   WITH CHECK (tenant_key = 'demo_01');
 
--- 3. Phase 2B 正式多租戶範例（啟用 Supabase Auth 後取消註解並刪除上方 demo01 policy）
--- CREATE POLICY "auth_tenant_isolation_tasks"
---   ON public.approval_tasks FOR ALL TO authenticated
---   USING (tenant_key = (auth.jwt() -> 'app_metadata' ->> 'tenant_key'))
---   WITH CHECK (tenant_key = (auth.jwt() -> 'app_metadata' ->> 'tenant_key'));
+DROP POLICY IF EXISTS "auth_demo01_select_leads" ON public.leads;
+CREATE POLICY "auth_demo01_select_leads"
+  ON public.leads FOR SELECT TO authenticated
+  USING (tenant_key = 'demo_01');
+
+DROP POLICY IF EXISTS "auth_demo01_update_leads" ON public.leads;
+CREATE POLICY "auth_demo01_update_leads"
+  ON public.leads FOR UPDATE TO authenticated
+  USING (tenant_key = 'demo_01')
+  WITH CHECK (tenant_key = 'demo_01');
+
+DROP POLICY IF EXISTS "auth_demo01_select_tasks" ON public.approval_tasks;
+CREATE POLICY "auth_demo01_select_tasks"
+  ON public.approval_tasks FOR SELECT TO authenticated
+  USING (tenant_key = 'demo_01');
+
+DROP POLICY IF EXISTS "auth_demo01_update_tasks" ON public.approval_tasks;
+CREATE POLICY "auth_demo01_update_tasks"
+  ON public.approval_tasks FOR UPDATE TO authenticated
+  USING (tenant_key = 'demo_01')
+  WITH CHECK (tenant_key = 'demo_01');
+```
+
+### 4.1 `tenants.company_brain` JSONB 結構（供 Make #1 讀取約束 Gemini）
+
+```json
+{
+  "positioning": "專為中小企業打造的 AI 虛擬行銷業務部，2分鐘內必回客、LINE 零元省費架構。",
+  "summary": "服務介紹與差異化賣點",
+  "pricing_rules": "公開參考報價範圍與必轉真人條件",
+  "tone": "親切專業、直白說人話",
+  "forbidden_words": ["絕對", "保證", "100%", "省超多", "全台第一"],
+  "updated_at": "2026-12-18T07:20:00.000Z"
+}
 ```

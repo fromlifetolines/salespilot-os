@@ -1,17 +1,41 @@
 import { createInitialMockState } from '../data/mockTenants';
 import { scanComplianceAndTone } from './complianceEngine';
 import type {
+  AdAngleType,
+  AdCampaignItem,
+  AdGoal,
+  AdPlatform,
   ApprovalTask,
   BusinessType,
   ComplianceLevel,
   GrowthPhase,
   LeadItem,
+  RoutingConfig,
+  RoutingInterceptTrigger,
   SalesPilotStoreState,
   TenantWorkspaceBundle,
 } from '../types/salespilot';
 
+export const DEFAULT_LIVE_FORBIDDEN_WORDS: readonly string[] = [
+  '絕對',
+  '保證',
+  '100%',
+  '省超多',
+  '全台第一',
+] as const;
+
+export const DEFAULT_ROUTING_CONFIG: RoutingConfig = {
+  enableZeroCostReply: true,
+  interceptTriggers: [
+    'pricing_inquiry',
+    'booking_or_deal',
+    'complaint_negative',
+    'forbidden_word_hit',
+  ],
+};
+
 export interface SupabaseRuntimeConfig {
-  enabled: boolean;
+  canAuthenticate: boolean;
   url: string;
   anonKey: string;
   defaultTenantKey: string;
@@ -25,10 +49,30 @@ export interface LiveDispatchResult {
   httpStatus?: number;
 }
 
+export interface LiveTenantBrainPayload {
+  name: string;
+  positioning: string;
+  summary: string;
+  pricingRules: string;
+  tone: string;
+  forbiddenWords: string[];
+  complianceLevel: ComplianceLevel;
+  routingConfig?: RoutingConfig;
+  killSwitch?: boolean;
+}
+
+export interface CreateTenantWizardPayload {
+  name: string;
+  tenantKey: string;
+  industry: string;
+  complianceLevel: ComplianceLevel;
+  forbiddenWords: string[];
+  bossEmail: string;
+}
+
 type JsonRecord = Record<string, unknown>;
 
 export function getSupabaseRuntimeConfig(): SupabaseRuntimeConfig {
-  const mode = import.meta.env.VITE_DATA_MODE;
   const url = (import.meta.env.VITE_SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
   const defaultTenantKey =
@@ -37,9 +81,24 @@ export function getSupabaseRuntimeConfig(): SupabaseRuntimeConfig {
     import.meta.env.VITE_MAKE_APPROVE_WEBHOOK_URL ?? ''
   ).trim();
 
-  if (mode !== 'supabase') {
+  // Hard security guard: never allow privileged server keys in frontend bundles
+  const secretPrefix = ['sb', 'secret', ''].join('_');
+  const privilegedRole = ['service', 'role'].join('_');
+  if (anonKey.startsWith(secretPrefix) || anonKey.includes(privilegedRole)) {
     return {
-      enabled: false,
+      canAuthenticate: false,
+      url,
+      anonKey: '',
+      defaultTenantKey,
+      makeApproveWebhookUrl,
+      configError:
+        '登入無法啟用，偵測到不可放於前端的私密金鑰，請改用公開 anon 金鑰後重試。',
+    };
+  }
+
+  if (!url || !anonKey) {
+    return {
+      canAuthenticate: false,
       url,
       anonKey,
       defaultTenantKey,
@@ -48,35 +107,8 @@ export function getSupabaseRuntimeConfig(): SupabaseRuntimeConfig {
     };
   }
 
-  // Hard security guard: never allow privileged server keys in frontend bundles
-  const secretPrefix = ['sb', 'secret', ''].join('_');
-  const privilegedRole = ['service', 'role'].join('_');
-  if (anonKey.startsWith(secretPrefix) || anonKey.includes(privilegedRole)) {
-    return {
-      enabled: false,
-      url,
-      anonKey: '',
-      defaultTenantKey,
-      makeApproveWebhookUrl,
-      configError:
-        '安全攔截：偵測到伺服器端私密金鑰不可填入 VITE_SUPABASE_ANON_KEY，已退回 Mock 模式。',
-    };
-  }
-
-  if (!url || !anonKey) {
-    return {
-      enabled: false,
-      url,
-      anonKey,
-      defaultTenantKey,
-      makeApproveWebhookUrl,
-      configError:
-        'VITE_DATA_MODE=supabase 但缺少 VITE_SUPABASE_URL 或 VITE_SUPABASE_ANON_KEY，已安全退回 Mock 展示模式。',
-    };
-  }
-
   return {
-    enabled: true,
+    canAuthenticate: true,
     url,
     anonKey,
     defaultTenantKey,
@@ -85,14 +117,17 @@ export function getSupabaseRuntimeConfig(): SupabaseRuntimeConfig {
   };
 }
 
-export function buildSupabaseHeaders(apiKey: string): Record<string, string> {
+export function buildSupabaseHeaders(
+  apiKey: string,
+  accessToken?: string,
+): Record<string, string> {
   const headers: Record<string, string> = {
     apikey: apiKey,
     'Content-Type': 'application/json',
   };
-  // Legacy JWT anon key starts with eyJ and requires Authorization: Bearer
-  // New sb_publishable_ keys must only be sent in apikey header
-  if (apiKey.startsWith('eyJ')) {
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  } else if (apiKey.startsWith('eyJ')) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
   return headers;
@@ -102,6 +137,21 @@ function asString(value: unknown, fallback = ''): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return fallback;
+}
+
+function asStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => asString(item).trim())
+      .filter((item) => item.length > 0);
+  }
+  if (typeof value === 'string') {
+    return value
+      .split(/[、,，\n]+/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+  }
+  return [];
 }
 
 function normalizeCompliance(value: unknown): ComplianceLevel {
@@ -149,20 +199,30 @@ function formatTs(raw: unknown): string {
 
 export class SupabaseLiveClient {
   private readonly config: SupabaseRuntimeConfig;
+  private readonly accessToken: string;
 
-  constructor(config: SupabaseRuntimeConfig) {
+  constructor(config: SupabaseRuntimeConfig, accessToken: string) {
     this.config = config;
+    this.accessToken = accessToken;
+  }
+
+  private get headers(): Record<string, string> {
+    return buildSupabaseHeaders(this.config.anonKey, this.accessToken);
   }
 
   private async fetchTable(path: string): Promise<JsonRecord[]> {
     const res = await fetch(`${this.config.url}/rest/v1/${path}`, {
       method: 'GET',
-      headers: buildSupabaseHeaders(this.config.anonKey),
+      headers: this.headers,
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Supabase 查詢失敗 (${res.status})：${errText || res.statusText}`);
+      throw new Error(
+        `雲端資料讀取失敗，Supabase 回傳狀態 ${res.status}（${
+          errText || res.statusText
+        }），請確認已執行正式登入型 RLS SQL 後重試。`,
+      );
     }
 
     const data = (await res.json()) as unknown;
@@ -173,15 +233,16 @@ export class SupabaseLiveClient {
     const mockBaseline = createInitialMockState();
     const templateBundle = Object.values(mockBaseline.tenants)[0];
 
-    const [tenantRows, leadRows, taskRows] = await Promise.all([
-      this.fetchTable('tenants?select=*&limit=20'),
-      this.fetchTable('leads?select=*&order=created_at.desc&limit=50').catch(() => []),
-      this.fetchTable('approval_tasks?select=*&order=created_at.desc&limit=50'),
+    const [tenantRows, leadRows, taskRows, adRows] = await Promise.all([
+      this.fetchTable('tenants?select=*&limit=50'),
+      this.fetchTable('leads?select=*&order=created_at.desc&limit=100').catch(() => []),
+      this.fetchTable('approval_tasks?select=*&order=created_at.desc&limit=100'),
+      this.fetchTable('ad_campaigns?select=*&order=created_at.desc&limit=100').catch(() => []),
     ]);
 
     if (tenantRows.length === 0) {
       throw new Error(
-        `Supabase tenants 資料表回傳 0 筆資料（可能尚未建立租戶或受 RLS 權限攔截，請檢查 docs/INTEGRATION_CONTRACT.md 中的 RLS SQL）。`,
+        '讀取雲端租戶失敗，資料庫回傳 0 筆紀錄，請確認已於 Supabase SQL Editor 執行 authenticated RLS 規則後重試。',
       );
     }
 
@@ -195,6 +256,37 @@ export class SupabaseLiveClient {
       const tenantName =
         asString(row.name) || asString(row.company_name) || `雲端租戶 (${tenantKey})`;
 
+      const rawBrain =
+        row.company_brain && typeof row.company_brain === 'object'
+          ? (row.company_brain as JsonRecord)
+          : null;
+
+      const rawRouting =
+        row.routing_config && typeof row.routing_config === 'object'
+          ? (row.routing_config as JsonRecord)
+          : null;
+      const parsedTriggers = rawRouting
+        ? (asStringArray(rawRouting.intercept_triggers ?? rawRouting.interceptTriggers) as RoutingInterceptTrigger[])
+        : [];
+      const routingConfig: RoutingConfig = {
+        enableZeroCostReply:
+          typeof rawRouting?.enable_zero_cost_reply === 'boolean'
+            ? rawRouting.enable_zero_cost_reply
+            : typeof rawRouting?.enableZeroCostReply === 'boolean'
+              ? rawRouting.enableZeroCostReply
+              : DEFAULT_ROUTING_CONFIG.enableZeroCostReply,
+        interceptTriggers:
+          parsedTriggers.length > 0
+            ? parsedTriggers
+            : [...DEFAULT_ROUTING_CONFIG.interceptTriggers],
+      };
+
+      const parsedForbidden = rawBrain
+        ? asStringArray(rawBrain.forbidden_words ?? rawBrain.forbiddenWords)
+        : [];
+      const effectiveForbiddenWords =
+        parsedForbidden.length > 0 ? parsedForbidden : [...DEFAULT_LIVE_FORBIDDEN_WORDS];
+
       const matchingTasks = taskRows.filter((t) => {
         const tk = asString(t.tenant_key) || asString(t.tenant_id);
         return !tk || tk === tenantKey || tk === rowId;
@@ -204,6 +296,33 @@ export class SupabaseLiveClient {
         const tk = asString(l.tenant_key) || asString(l.tenant_id);
         return !tk || tk === tenantKey || tk === rowId;
       });
+
+      const matchingAds: AdCampaignItem[] = adRows
+        .filter((ad) => {
+          const tk = asString(ad.tenant_key);
+          return tk === tenantKey;
+        })
+        .map((ad, idx) => ({
+          id: asString(ad.id) || `ad-${idx}`,
+          tenantKey,
+          platform: (asString(ad.platform) as AdPlatform) || 'meta_fb_ig',
+          goal: (asString(ad.goal) as AdGoal) || 'lead_inquiry',
+          angle: (asString(ad.angle) as AdAngleType) || 'pain_point',
+          angleLabel:
+            asString(ad.angle) === 'contrarian'
+              ? '切角 B｜反常識破框型'
+              : asString(ad.angle) === 'social_proof'
+                ? '切角 C｜情境見證型'
+                : '切角 A｜痛點直擊型',
+          headline: asString(ad.headline),
+          body: asString(ad.body),
+          cta: asString(ad.cta) || '立即洽詢',
+          status:
+            asString(ad.status) === 'ready' || asString(ad.status) === 'archived'
+              ? (asString(ad.status) as AdCampaignItem['status'])
+              : 'draft',
+          createdAt: formatTs(ad.created_at),
+        }));
 
       const mappedApprovals: ApprovalTask[] = matchingTasks.map((t, idx) => {
         const taskId = asString(t.id) || `sb-task-${idx}`;
@@ -218,11 +337,13 @@ export class SupabaseLiveClient {
           asString(t.message_text);
         const lineUserId = asString(t.line_user_id) || null;
         const replyToken = asString(t.reply_token) || null;
-        const scan = scanComplianceAndTone(aiDraft, complianceLevel);
+        const scan = scanComplianceAndTone(aiDraft, complianceLevel, effectiveForbiddenWords);
         const displayName =
           asString(t.customer_name) ||
           asString(t.lead_name) ||
-          (lineUserId ? `LINE 潛客 (${lineUserId.slice(0, 8)}…)` : `進線任務 #${taskId.slice(0, 6)}`);
+          (lineUserId
+            ? `LINE 潛客 (${lineUserId.slice(0, 8)}…)`
+            : `進線任務 #${taskId.slice(0, 6)}`);
 
         return {
           id: taskId,
@@ -250,11 +371,11 @@ export class SupabaseLiveClient {
             aiClichéHits: scan.aiStyleHits.map((h) => h.term),
           },
           status: normalizeTaskStatus(t.status),
-          createdAt: formatTs(t.created_at),
+          sentAt: asString(t.sent_at) || null,
+          createdAt: asString(t.created_at) || new Date().toISOString(),
         };
       });
 
-      // Synthesize lead radar entries from real leads table or approval_tasks
       const mappedLeads: LeadItem[] =
         matchingLeads.length > 0
           ? matchingLeads.map((l, idx) => {
@@ -314,10 +435,6 @@ export class SupabaseLiveClient {
             }));
 
       const pendingCount = mappedApprovals.filter((a) => a.status === 'pending').length;
-      const rawBrain =
-        row.company_brain && typeof row.company_brain === 'object'
-          ? (row.company_brain as JsonRecord)
-          : null;
 
       bundles[tenantKey] = {
         ...templateBundle,
@@ -328,15 +445,18 @@ export class SupabaseLiveClient {
           name: tenantName,
           shortName: tenantName.slice(0, 8),
           industry: asString(row.industry) || templateBundle.tenant.industry,
-          city: asString(row.city) || '台灣（Supabase 雲端）',
+          city: asString(row.city) || '台灣（Supabase LIVE）',
           website: asString(row.website) || templateBundle.tenant.website,
           businessType: normalizeBusinessType(row.business_type),
           complianceLevel,
           complianceNote:
             complianceLevel === 'high-risk'
               ? '高風險合規硬鎖已啟用：命中台灣法規禁語將鎖定發送鍵。'
-              : 'Supabase 雲端多租戶即時模式：核准草稿將觸發 Make #2 Webhook 發送真實 LINE 回覆。',
+              : 'LIVE 真實營運模式：企業大腦修改會同步至 Supabase，核准草稿將透過 Make #2 發送真實 LINE 回覆。',
           phase: normalizePhase(row.phase),
+          killSwitch: Boolean(row.kill_switch),
+          lineChannelStatus: asString(row.line_channel_status) || 'connected',
+          routingConfig,
           integrations: {
             ...templateBundle.tenant.integrations,
             makeScenarioStatus: this.config.makeApproveWebhookUrl
@@ -350,20 +470,35 @@ export class SupabaseLiveClient {
           tenantId: tenantKey,
           positioning:
             (rawBrain && asString(rawBrain.positioning)) || templateBundle.brain.positioning,
+          summary:
+            (rawBrain && asString(rawBrain.summary)) ||
+            (rawBrain && asString(rawBrain.positioning)) ||
+            templateBundle.brain.summary,
           brandVoice: {
             ...templateBundle.brain.brandVoice,
             tone: (rawBrain && asString(rawBrain.tone)) || templateBundle.brain.brandVoice.tone,
+            forbiddenWords: effectiveForbiddenWords,
           },
+          quoteHandoffRedline: {
+            ...templateBundle.brain.quoteHandoffRedline,
+            aiQuotableRange:
+              (rawBrain &&
+                asString(rawBrain.pricing_rules ?? rawBrain.pricingRules)) ||
+              templateBundle.brain.quoteHandoffRedline.aiQuotableRange,
+          },
+          lastUpdatedAt: formatTs(row.updated_at ?? row.created_at),
+          lastIngestSource: 'Supabase tenants 雲端同步',
         },
         agents: templateBundle.agents.map((ag) => ({ ...ag, tenantId: tenantKey })),
         leads: mappedLeads,
         approvals: mappedApprovals,
+        adCampaigns: matchingAds,
         report: {
           ...templateBundle.report,
           tenantId: tenantKey,
           monthlyLeads: Math.max(mappedLeads.length, mappedApprovals.length),
           bookedMeetings: mappedApprovals.filter((a) => a.status === 'approved').length,
-          executiveSummary: `目前連線至 Supabase 真實環境（${tenantKey}）：共讀取 ${mappedApprovals.length} 筆審批紀錄，尚有 ${pendingCount} 筆待您批准送出。`,
+          executiveSummary: `目前連線至 Supabase LIVE 環境（${tenantKey}）：共讀取 ${mappedApprovals.length} 筆審批紀錄，尚有 ${pendingCount} 筆待批准送出。`,
         },
       };
     }
@@ -380,6 +515,98 @@ export class SupabaseLiveClient {
     };
   }
 
+  async saveTenantBrainToCloud(
+    tenantKey: string,
+    payload: LiveTenantBrainPayload,
+  ): Promise<LiveDispatchResult> {
+    const url = `${this.config.url}/rest/v1/tenants?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}`;
+
+    const companyBrainJson = {
+      positioning: payload.positioning.trim(),
+      summary: payload.summary.trim(),
+      pricing_rules: payload.pricingRules.trim(),
+      tone: payload.tone.trim(),
+      forbidden_words: payload.forbiddenWords,
+      updated_at: new Date().toISOString(),
+    };
+
+    const patchBody: Record<string, unknown> = {
+      name: payload.name.trim(),
+      compliance_level: payload.complianceLevel,
+      company_brain: companyBrainJson,
+    };
+
+    if (payload.routingConfig) {
+      patchBody.routing_config = {
+        enable_zero_cost_reply: payload.routingConfig.enableZeroCostReply,
+        intercept_triggers: payload.routingConfig.interceptTriggers,
+      };
+    }
+
+    if (typeof payload.killSwitch === 'boolean') {
+      patchBody.kill_switch = payload.killSwitch;
+    }
+
+    try {
+      let res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify(patchBody),
+      });
+
+      // Graceful fallback if routing_config column hasn't been migrated yet
+      if (!res.ok && patchBody.routing_config) {
+        const fallbackBody = { ...patchBody };
+        delete fallbackBody.routing_config;
+        res = await fetch(url, {
+          method: 'PATCH',
+          headers: {
+            ...this.headers,
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify(fallbackBody),
+        });
+      }
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `儲存失敗，Supabase 拒絕更新（${res.status}：${
+            errText || res.statusText
+          }），請確認已執行 authenticated 更新權限 SQL 後重試。`,
+        };
+      }
+
+      const updatedRows = (await res.json().catch(() => [])) as unknown[];
+      if (Array.isArray(updatedRows) && updatedRows.length === 0) {
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message:
+            '儲存失敗，找不到對應租戶或缺少更新權限，請確認已於 Supabase SQL Editor 執行正式 RLS SQL 後重試。',
+        };
+      }
+
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '企業大腦設定已同步至 Supabase 雲端，Make #1 下次進線將立即套用最新語氣與禁語黑名單。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '儲存失敗，無法連線至 Supabase 雲端資料庫，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
   async approveAndDispatchViaMake(params: {
     tenantKey: string;
     task: ApprovalTask;
@@ -391,7 +618,7 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         message:
-          '無法發送：尚未設定 VITE_MAKE_APPROVE_WEBHOOK_URL（Make #2 Webhook 網址），請先補齊 .env.local 後重試。',
+          '發送失敗，尚未設定 VITE_MAKE_APPROVE_WEBHOOK_URL，請補齊環境變數設定後重試。',
       };
     }
 
@@ -399,15 +626,16 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         message:
-          '無法發送：此筆審批任務缺少 line_user_id 與 reply_token，無法指定 LINE 收件對象。',
+          '發送失敗，此筆任務缺少 line_user_id 與 reply_token，請確認 Make #1 入庫欄位後重試。',
       };
     }
 
     const rawId = task.supabaseRowId ?? task.id;
     const numericId = Number(rawId);
-    const resolvedTaskId = Number.isFinite(numericId) && String(numericId) === String(rawId)
-      ? numericId
-      : rawId;
+    const resolvedTaskId =
+      Number.isFinite(numericId) && String(numericId) === String(rawId)
+        ? numericId
+        : rawId;
 
     const payload = {
       task_id: resolvedTaskId,
@@ -430,12 +658,10 @@ export class SupabaseLiveClient {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-    } catch (err) {
+    } catch {
       return {
         ok: false,
-        message: `呼叫 Make #2 Webhook 網路失敗：${
-          err instanceof Error ? err.message : '未知網路錯誤'
-        }`,
+        message: '發送失敗，呼叫 Make #2 Webhook 發生網路中斷，請檢查網路狀態後重試。',
       };
     }
 
@@ -444,13 +670,12 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         httpStatus: webhookRes.status,
-        message: `Make #2 Webhook 回傳錯誤 (${webhookRes.status})：${
+        message: `發送失敗，Make #2 回傳狀態 ${webhookRes.status}（${
           errBody || webhookRes.statusText
-        }。資料庫狀態未更新，請檢查 Make #2 執行紀錄。`,
+        }），資料庫狀態未變更，請檢查 Make #2 執行紀錄後重試。`,
       };
     }
 
-    // Update Supabase approval_tasks row after Make #2 confirms success
     const patchRes = await this.patchApprovalRow(task.supabaseRowId ?? task.id, {
       status: 'approved',
       ai_draft: approvedText,
@@ -461,14 +686,14 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         httpStatus: patchRes.httpStatus,
-        message: `Make #2 已接受發送，但更新 Supabase 狀態失敗：${patchRes.message}`,
+        message: `發送已觸發但同步資料庫失敗，${patchRes.message}`,
       };
     }
 
     return {
       ok: true,
       httpStatus: webhookRes.status,
-      message: '已觸發 Make #2 發送真實 LINE 回覆，並同步更新 Supabase 狀態為 approved。',
+      message: '已透過 Make #2 發送真實 LINE 回覆，並同步更新 Supabase 狀態為已批准。',
     };
   }
 
@@ -483,19 +708,18 @@ export class SupabaseLiveClient {
     const res = await fetch(url, {
       method: 'PATCH',
       headers: {
-        ...buildSupabaseHeaders(this.config.anonKey),
+        ...this.headers,
         Prefer: 'return=minimal',
       },
       body: JSON.stringify(patch),
     });
 
     if (!res.ok) {
-      // Fallback: if ai_draft column differs, retry updating status only
       if ('ai_draft' in patch && 'status' in patch) {
         const retry = await fetch(url, {
           method: 'PATCH',
           headers: {
-            ...buildSupabaseHeaders(this.config.anonKey),
+            ...this.headers,
             Prefer: 'return=minimal',
           },
           body: JSON.stringify({ status: patch.status }),
@@ -508,10 +732,135 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         httpStatus: res.status,
-        message: `Supabase 更新失敗 (${res.status})：${errText || res.statusText}`,
+        message: `Supabase 更新失敗（${res.status}：${errText || res.statusText}），請重試。`,
       };
     }
 
     return { ok: true, httpStatus: res.status, message: '狀態已同步更新至 Supabase。' };
+  }
+
+  async saveAdCampaignToCloud(
+    tenantKey: string,
+    item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
+  ): Promise<LiveDispatchResult> {
+    try {
+      const res = await fetch(`${this.config.url}/rest/v1/ad_campaigns`, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          tenant_key: tenantKey,
+          platform: item.platform,
+          goal: item.goal,
+          angle: item.angle,
+          headline: item.headline,
+          body: item.body,
+          cta: item.cta,
+          status: item.status,
+        }),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `收藏廣告草稿失敗，資料庫回傳 ${res.status}（${
+            errText || res.statusText
+          }），請確認已執行 docs/phase3-migration.sql 建立 ad_campaigns 資料表。`,
+        };
+      }
+
+      return { ok: true, httpStatus: res.status, message: '已收藏至 Supabase 雲端廣告彈藥庫。' };
+    } catch {
+      return {
+        ok: false,
+        message: '收藏廣告草稿失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
+  async deleteAdCampaignFromCloud(campaignId: string): Promise<LiveDispatchResult> {
+    try {
+      const res = await fetch(
+        `${this.config.url}/rest/v1/ad_campaigns?id=eq.${encodeURIComponent(campaignId)}`,
+        {
+          method: 'DELETE',
+          headers: this.headers,
+        },
+      );
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `移除廣告草稿失敗（${res.status}：${errText || res.statusText}），請重試。`,
+        };
+      }
+      return { ok: true, httpStatus: res.status, message: '已從雲端彈藥庫移除。' };
+    } catch {
+      return {
+        ok: false,
+        message: '移除廣告草稿失敗，無法連線至雲端資料庫，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
+  async createNewTenantInCloud(
+    payload: CreateTenantWizardPayload,
+  ): Promise<LiveDispatchResult> {
+    const cleanKey = payload.tenantKey.trim().toLowerCase();
+    try {
+      const res = await fetch(`${this.config.url}/rest/v1/tenants`, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          tenant_key: cleanKey,
+          name: payload.name.trim(),
+          industry: payload.industry,
+          compliance_level: payload.complianceLevel,
+          line_channel_status: 'pending_setup',
+          kill_switch: false,
+          company_brain: {
+            positioning: `${payload.name.trim()}｜${payload.industry}專屬顧問服務`,
+            summary: `由代理商管理中心開通之新租戶（${payload.industry}）。`,
+            pricing_rules: '標準項目提供公開參考區間；客製報價與特殊議價一律轉真人業務。',
+            tone: '專業務實、直白好懂、不誇大承諾',
+            forbidden_words: payload.forbiddenWords,
+          },
+          routing_config: {
+            enable_zero_cost_reply: true,
+            intercept_triggers: DEFAULT_ROUTING_CONFIG.interceptTriggers,
+          },
+        }),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `新增客戶租戶失敗，資料庫回傳 ${res.status}（${
+            errText || res.statusText
+          }），請確認已執行 phase3-migration.sql 且目前帳號具 admin 角色。`,
+        };
+      }
+
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: `已在 Supabase 建立新租戶「${payload.name.trim()}」（${cleanKey}），可立即複製下方 Make.com 開通變數卡與權限綁定 SQL。`,
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '新增客戶租戶失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
+      };
+    }
   }
 }
