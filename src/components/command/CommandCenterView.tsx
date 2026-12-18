@@ -1,0 +1,1082 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Brain,
+  Check,
+  CheckCircle2,
+  Edit3,
+  Link2,
+  Loader2,
+  Lock,
+  Mail,
+  MessageSquare,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  UserRoundCheck,
+  Wand2,
+  XCircle,
+} from 'lucide-react';
+import { scanComplianceAndTone } from '../../services/complianceEngine';
+import { auditHeadlineAndCreative } from '../../services/headlineAudit';
+import type {
+  ApprovalTask,
+  LeadItem,
+  TenantWorkspaceBundle,
+} from '../../types/salespilot';
+import { formatNtd } from '../../utils/format';
+import { MobileLinePreviewDialog } from './MobileLinePreviewDialog';
+
+interface CommandCenterViewProps {
+  bundle: TenantWorkspaceBundle;
+  killSwitchActive: boolean;
+  onSimulateIncomingLead: (
+    lead: Omit<LeadItem, 'id' | 'tenantId' | 'createdAt'>,
+    approval: Omit<ApprovalTask, 'id' | 'tenantId' | 'leadId' | 'createdAt'>,
+  ) => { leadId: string; approvalId: string };
+  onUpdateLead: (leadId: string, patch: Partial<LeadItem>) => void;
+  onUpdateApproval: (approvalId: string, patch: Partial<ApprovalTask>) => void;
+}
+
+const PIPELINE_STEPS = [
+  '防重去重',
+  '背景補齊',
+  '讀取企業大腦',
+  'LINE Loading 動畫',
+  '生成審批卡',
+] as const;
+
+function CountdownRing({ seconds }: { seconds: number }) {
+  const clamped = Math.max(0, Math.min(120, seconds));
+  const radius = 14;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - clamped / 120);
+  const urgent = clamped <= 30;
+  const warning = clamped > 30 && clamped <= 60;
+
+  const strokeColor = urgent
+    ? 'var(--color-semantic-error)'
+    : warning
+      ? 'var(--color-semantic-warning)'
+      : 'var(--color-semantic-success)';
+
+  return (
+    <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
+      <svg className="h-9 w-9 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+        <circle
+          cx="18"
+          cy="18"
+          r={radius}
+          fill="none"
+          stroke="var(--color-hairline)"
+          strokeWidth="2.5"
+        />
+        <circle
+          cx="18"
+          cy="18"
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="2.5"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span
+        className={`mono-metric absolute text-[10px] font-semibold ${
+          urgent
+            ? 'text-semantic-error'
+            : warning
+              ? 'text-semantic-warning'
+              : 'text-ink'
+        }`}
+      >
+        {clamped}s
+      </span>
+    </div>
+  );
+}
+
+function buildSimulatedPayload(bundle: TenantWorkspaceBundle): {
+  lead: Omit<LeadItem, 'id' | 'tenantId' | 'createdAt'>;
+  approval: Omit<ApprovalTask, 'id' | 'tenantId' | 'leadId' | 'createdAt'>;
+} {
+  const { tenant, brain } = bundle;
+  const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const randCode = Math.floor(1000 + Math.random() * 9000);
+
+  if (tenant.id === 'clinic-lumiere') {
+    const draft =
+      '吳小姐您好，本週四 18:30 有皮膚科專科醫師初診空檔。本院鳳凰電波採用原廠探頭當面拆封掃碼驗真，施作 100%無痛且零恢復期，初診不強迫推銷包套，要為您保留嗎？';
+    const scan = scanComplianceAndTone(
+      draft,
+      tenant.complianceLevel,
+      brain.brandVoice.forbiddenWords,
+    );
+    return {
+      lead: {
+        name: `吳小姐（新進線 #${randCode}）`,
+        contextLabel: '詢問鳳凰電波原廠探頭與晚間初診空檔',
+        source: 'LINE OA',
+        icpGrade: 'A',
+        responseCountdownSec: 120,
+        identityStitchStatus: 'matched_line_email',
+        lineUserId: `U${randCode}a8c109f4e22b180`,
+        email: `wu.client${randCode}@example.tw`,
+        behavioralStrategy: '降低決策焦慮：原廠當面掃碼驗真＋不推包套承諾',
+        pdpaArticle8ConsentAt: nowStr,
+        stage: 'new',
+        estimatedDealNtd: 85000,
+        inquirySummary: '想確認下週四晚上能否預約皮膚專科醫師面診，擔心有恢復期影響上班。',
+      },
+      approval: {
+        leadName: `吳小姐（新進線 #${randCode}）`,
+        agentCode: 'A02',
+        channel: 'LINE Reply (免費)',
+        citedBrainPoints: [
+          brain.coreProducts[0]?.differentiation ?? '原廠探頭當面拆封掃碼驗真',
+          '初診僅收掛號費，不強迫包套',
+        ],
+        content: draft,
+        estimatedCostNtd: 0,
+        costLabel: 'NT$0（LINE Reply Token）',
+        complianceScan: {
+          status: scan.status,
+          flaggedTerms: scan.flaggedTerms,
+          aiToneWarningCount: scan.aiStyleHits.length,
+          aiClichéHits: scan.aiStyleHits.map((h) => h.term),
+        },
+        status: 'pending',
+      },
+    };
+  }
+
+  const isAuto = tenant.id === 'jufeng-automation';
+  const leadName = isAuto
+    ? `蔡副理｜宏盛金屬加工 (#${randCode})`
+    : `鄭先生｜竹北 38 坪中古屋 (#${randCode})`;
+  const draft = isAuto
+    ? '蔡副理您好，已收到宏盛金屬 2 台 CNC 換線評估需求。JF-R600 採快換氣壓夾爪，實測換批調機 15 分鐘內完成，廠內先完成 90% 預組僅需週末 2 天進廠對接。方便提供代表性工件尺寸嗎？我們 24 小時內出節拍與回本初估。'
+    : '鄭先生您好，針對您竹北 38 坪老屋翻新需求，我們開工前會先做全室水電與紅外線滲漏健檢，報價單拆至品牌型號並每週五固定回傳施工照片。先附上同坪數真實預算拆解表給您參考，方便約下週二線上初談嗎？';
+  const scan = scanComplianceAndTone(
+    draft,
+    tenant.complianceLevel,
+    brain.brandVoice.forbiddenWords,
+  );
+
+  return {
+    lead: {
+      name: leadName,
+      contextLabel: isAuto ? '詢問 CNC 少量多樣自動上下料導入' : '詢問 38 坪老屋翻新透明報價',
+      source: 'LINE OA',
+      icpGrade: 'A',
+      responseCountdownSec: 120,
+      identityStitchStatus: 'matched_line_email',
+      lineUserId: `U${randCode}b2d901c8e7a5411`,
+      email: `lead${randCode}@example.tw`,
+      behavioralStrategy: isAuto
+        ? '數據量化：提供 15 分鐘換線實測＋週末 2 天停機對接案例'
+        : '損失規避：先提供水電基礎工程占比表，建立報價透明度信任',
+      pdpaArticle8ConsentAt: nowStr,
+      stage: 'new',
+      estimatedDealNtd: isAuto ? 2400000 : 3800000,
+      inquirySummary: isAuto
+        ? '夜班缺工嚴重，單批約 600 件鋁合金件，想評估導入回本月數。'
+        : '預計兩個月後交屋，最怕遇到追加預算，想先了解丈量與設計流程。',
+    },
+    approval: {
+      leadName,
+      agentCode: 'A02',
+      channel: 'LINE Reply (免費)',
+      citedBrainPoints: [
+        brain.coreProducts[0]?.name ?? brain.positioning,
+        brain.coreProducts[0]?.differentiation ?? '流程透明、實績可查驗',
+      ],
+      content: draft,
+      estimatedCostNtd: 0,
+      costLabel: 'NT$0（LINE Reply Token）',
+      complianceScan: {
+        status: scan.status,
+        flaggedTerms: scan.flaggedTerms,
+        aiToneWarningCount: scan.aiStyleHits.length,
+        aiClichéHits: scan.aiStyleHits.map((h) => h.term),
+      },
+      status: 'pending',
+    },
+  };
+}
+
+export function CommandCenterView({
+  bundle,
+  killSwitchActive,
+  onSimulateIncomingLead,
+  onUpdateLead,
+  onUpdateApproval,
+}: CommandCenterViewProps) {
+  const { tenant, brain, leads, approvals } = bundle;
+
+  const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? '');
+  const [selectedApprovalId, setSelectedApprovalId] = useState<string>(
+    approvals.find((a) => a.status === 'pending')?.id ?? approvals[0]?.id ?? '',
+  );
+  const [queueFilter, setQueueFilter] = useState<'pending' | 'all'>('pending');
+  const [editingApprovalId, setEditingApprovalId] = useState<string | null>(null);
+  const [editDraftText, setEditDraftText] = useState('');
+  const [linePreviewOpen, setLinePreviewOpen] = useState(false);
+
+  // Live 1-second visual countdown map for incoming leads
+  const [countdownMap, setCountdownMap] = useState<Record<string, number>>({});
+
+  // 5-step simulated intake pipeline animation state
+  const [simRunning, setSimRunning] = useState(false);
+  const [simStepIdx, setSimStepIdx] = useState(-1);
+  const simTimersRef = useRef<number[]>([]);
+
+  // Reset selections when switching tenant
+  useEffect(() => {
+    setSelectedLeadId(leads[0]?.id ?? '');
+    setSelectedApprovalId(
+      approvals.find((a) => a.status === 'pending')?.id ?? approvals[0]?.id ?? '',
+    );
+    setEditingApprovalId(null);
+    setSimRunning(false);
+    setSimStepIdx(-1);
+    simTimersRef.current.forEach((id) => window.clearTimeout(id));
+    simTimersRef.current = [];
+  }, [tenant.id]);
+
+  // Sync newly added leads into countdownMap
+  useEffect(() => {
+    setCountdownMap((prev) => {
+      const next = { ...prev };
+      for (const lead of leads) {
+        if (typeof next[lead.id] !== 'number') {
+          next[lead.id] = lead.responseCountdownSec;
+        }
+      }
+      return next;
+    });
+  }, [leads]);
+
+  // 1-second ticking countdown timer
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setCountdownMap((prev) => {
+        const next: Record<string, number> = {};
+        let changed = false;
+        for (const [id, sec] of Object.entries(prev)) {
+          if (sec > 0) {
+            next[id] = sec - 1;
+            changed = true;
+          } else {
+            next[id] = 0;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      simTimersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
+  const visibleApprovals = useMemo(() => {
+    if (queueFilter === 'all') return approvals;
+    return approvals.filter((item) => item.status === 'pending');
+  }, [approvals, queueFilter]);
+
+  const activeLead = leads.find((l) => l.id === selectedLeadId) ?? leads[0] ?? null;
+  const activeApproval =
+    approvals.find((a) => a.id === selectedApprovalId) ??
+    visibleApprovals[0] ??
+    approvals[0] ??
+    null;
+
+  const getLiveScan = useCallback(
+    (content: string) =>
+      scanComplianceAndTone(
+        content,
+        tenant.complianceLevel,
+        brain.brandVoice.forbiddenWords,
+      ),
+    [tenant.complianceLevel, brain.brandVoice.forbiddenWords],
+  );
+
+  const handleApplySafeRewrite = useCallback(
+    (taskId: string, rewrittenText: string) => {
+      const newScan = getLiveScan(rewrittenText);
+      onUpdateApproval(taskId, {
+        content: rewrittenText,
+        complianceScan: {
+          status: newScan.status,
+          flaggedTerms: newScan.flaggedTerms,
+          aiToneWarningCount: newScan.aiStyleHits.length,
+          aiClichéHits: newScan.aiStyleHits.map((h) => h.term),
+        },
+      });
+      if (editingApprovalId === taskId) {
+        setEditDraftText(rewrittenText);
+      }
+    },
+    [editingApprovalId, getLiveScan, onUpdateApproval],
+  );
+
+  const handleApproveTask = useCallback(
+    (task: ApprovalTask) => {
+      if (killSwitchActive || task.status !== 'pending') return;
+      const scan = getLiveScan(task.content);
+      if (scan.status === 'hard_locked' && !task.liabilityAcknowledged) return;
+      onUpdateApproval(task.id, { status: 'approved' });
+    },
+    [getLiveScan, killSwitchActive, onUpdateApproval],
+  );
+
+  const handleRejectTask = useCallback(
+    (taskId: string) => {
+      onUpdateApproval(taskId, { status: 'rejected' });
+    },
+    [onUpdateApproval],
+  );
+
+  const handleHandoffTask = useCallback(
+    (taskId: string) => {
+      onUpdateApproval(taskId, { status: 'handoff_human' });
+    },
+    [onUpdateApproval],
+  );
+
+  const handleStartEdit = useCallback((task: ApprovalTask) => {
+    setSelectedApprovalId(task.id);
+    setEditingApprovalId(task.id);
+    setEditDraftText(task.content);
+  }, []);
+
+  const handleSaveEdit = (task: ApprovalTask) => {
+    const newScan = getLiveScan(editDraftText);
+    onUpdateApproval(task.id, {
+      content: editDraftText,
+      complianceScan: {
+        status: newScan.status,
+        flaggedTerms: newScan.flaggedTerms,
+        aiToneWarningCount: newScan.aiStyleHits.length,
+        aiClichéHits: newScan.aiStyleHits.map((h) => h.term),
+      },
+    });
+    setEditingApprovalId(null);
+  };
+
+  // Keyboard shortcuts: A Approve / E Edit / X Reject / H Handoff
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey || linePreviewOpen) return;
+      if (!activeApproval || activeApproval.status !== 'pending') return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'a') {
+        e.preventDefault();
+        handleApproveTask(activeApproval);
+      } else if (key === 'e') {
+        e.preventDefault();
+        handleStartEdit(activeApproval);
+      } else if (key === 'x') {
+        e.preventDefault();
+        handleRejectTask(activeApproval.id);
+      } else if (key === 'h') {
+        e.preventDefault();
+        handleHandoffTask(activeApproval.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeApproval,
+    handleApproveTask,
+    handleHandoffTask,
+    handleRejectTask,
+    handleStartEdit,
+    linePreviewOpen,
+  ]);
+
+  const handleRunSimulateLead = () => {
+    if (simRunning) return;
+    setSimRunning(true);
+    setSimStepIdx(0);
+    simTimersRef.current.forEach((id) => window.clearTimeout(id));
+    simTimersRef.current = [];
+
+    const stepMs = 450;
+    simTimersRef.current.push(
+      window.setTimeout(() => setSimStepIdx(1), stepMs),
+      window.setTimeout(() => setSimStepIdx(2), stepMs * 2),
+      window.setTimeout(() => setSimStepIdx(3), stepMs * 3),
+      window.setTimeout(() => setSimStepIdx(4), stepMs * 4),
+      window.setTimeout(() => {
+        const { lead, approval } = buildSimulatedPayload(bundle);
+        const created = onSimulateIncomingLead(lead, approval);
+        setCountdownMap((prev) => ({ ...prev, [created.leadId]: 120 }));
+        setSelectedLeadId(created.leadId);
+        setSelectedApprovalId(created.approvalId);
+        setQueueFilter('pending');
+        setSimRunning(false);
+        setSimStepIdx(5);
+      }, stepMs * 5),
+    );
+  };
+
+  const activeApprovalScan = activeApproval ? getLiveScan(activeApproval.content) : null;
+
+  return (
+    <div className="mx-auto w-full max-w-[1440px] space-y-4">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3.5">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
+              1. COMMAND CENTER
+            </span>
+            <span className="sp-badge border border-hairline bg-canvas text-ink-muted mono-metric">
+              2 分鐘 SLA 作戰台
+            </span>
+          </div>
+          <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.025em] text-ink">
+            三欄業務指揮台
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden items-center gap-1.5 rounded-sm border border-hairline bg-canvas px-2.5 py-1.5 text-[11px] text-ink-muted lg:flex mono-metric">
+            <span>快捷鍵：</span>
+            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+              A
+            </kbd>
+            <span>批准</span>
+            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+              E
+            </kbd>
+            <span>編輯</span>
+            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+              X
+            </kbd>
+            <span>駁回</span>
+            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+              H
+            </kbd>
+            <span>轉真人</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setLinePreviewOpen(true)}
+            className="sp-btn-secondary"
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+            老闆手機 LINE 核准預覽
+          </button>
+
+          <button
+            type="button"
+            disabled={simRunning}
+            onClick={handleRunSimulateLead}
+            className="sp-btn-primary disabled:opacity-60"
+          >
+            {simRunning ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                進線處理中...
+              </>
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" />
+                模擬新潛客進線
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* 5-Step Live Incoming Pipeline Strip */}
+      {(simRunning || simStepIdx >= 0) && (
+        <section
+          aria-live="polite"
+          className="sp-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+        >
+          <span className="text-[12px] font-semibold text-ink">
+            {simRunning ? '新進線即時管線執行中：' : '新進線已完成 5 步驟建單並進入審批佇列：'}
+          </span>
+          <ol className="flex flex-wrap items-center gap-2">
+            {PIPELINE_STEPS.map((label, idx) => {
+              const done = simStepIdx > idx || (!simRunning && simStepIdx >= 5);
+              const active = simRunning && simStepIdx === idx;
+              return (
+                <li
+                  key={label}
+                  className={`inline-flex items-center gap-1 rounded-xs border px-2 py-0.5 text-[11px] font-medium ${
+                    done
+                      ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                      : active
+                        ? 'border-accent-action/40 bg-canvas text-accent-action'
+                        : 'border-hairline bg-surface-1 text-ink-subtle'
+                  }`}
+                >
+                  {done ? (
+                    <Check className="h-3 w-3" />
+                  ) : active ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-hairline-strong" />
+                  )}
+                  {label}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+
+      {/* 3-Column Command Center Grid: 25% / 45% / 30% on Desktop */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(250px,25%)_minmax(0,45%)_minmax(270px,30%)]">
+        {/* LEFT COLUMN (25%): Real-time Incoming Lead Radar */}
+        <section aria-label="即時進線雷達" className="sp-card flex flex-col p-4">
+          <div className="flex items-center justify-between border-b border-hairline pb-2.5">
+            <h2 className="text-[14px] font-semibold text-ink">即時進線雷達</h2>
+            <span className="mono-metric text-[12px] text-ink-muted">{leads.length} 筆</span>
+          </div>
+
+          <div className="mt-3 space-y-2">
+            {leads.map((lead) => {
+              const isSelected = activeLead?.id === lead.id;
+              const liveSec = countdownMap[lead.id] ?? lead.responseCountdownSec;
+              return (
+                <button
+                  key={lead.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedLeadId(lead.id);
+                    const linkedApproval = approvals.find((a) => a.leadId === lead.id);
+                    if (linkedApproval) setSelectedApprovalId(linkedApproval.id);
+                  }}
+                  className={`flex w-full items-start gap-2.5 rounded-md border p-3 text-left transition-colors ${
+                    isSelected
+                      ? 'border-primary bg-surface-1'
+                      : 'border-hairline bg-canvas hover:bg-surface-1/70'
+                  }`}
+                >
+                  <CountdownRing seconds={liveSec} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-[13px] font-semibold text-ink">
+                        {lead.name}
+                      </span>
+                      <span className="mono-metric shrink-0 rounded-xs bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-on-primary">
+                        ICP {lead.icpGrade}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-1 text-[12px] text-ink-muted">
+                      {lead.contextLabel}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      <span className="rounded-xs border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] text-ink-muted">
+                        {lead.source}
+                      </span>
+                      <span
+                        className={`rounded-xs border px-1.5 py-0.5 text-[10px] font-medium ${
+                          lead.identityStitchStatus === 'matched_line_email'
+                            ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                            : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
+                        }`}
+                      >
+                        {lead.identityStitchStatus === 'matched_line_email'
+                          ? 'LINE+Email 已歸戶'
+                          : lead.identityStitchStatus === 'line_only'
+                            ? '僅 LINE'
+                            : '僅 Email'}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* MIDDLE COLUMN (45%): AI Decision & Compliance Approval Queue */}
+        <section aria-label="AI 決策與合規審批佇列" className="sp-card flex flex-col p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
+            <h2 className="text-[14px] font-semibold text-ink">AI 決策與合規審批佇列</h2>
+            <div className="inline-flex rounded-sm border border-hairline bg-surface-1 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setQueueFilter('pending')}
+                className={`h-[24px] rounded-xs px-2 font-medium ${
+                  queueFilter === 'pending'
+                    ? 'bg-canvas text-ink'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                待審批 ({approvals.filter((a) => a.status === 'pending').length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setQueueFilter('all')}
+                className={`h-[24px] rounded-xs px-2 font-medium ${
+                  queueFilter === 'all'
+                    ? 'bg-canvas text-ink'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                全部 ({approvals.length})
+              </button>
+            </div>
+          </div>
+
+          {killSwitchActive && (
+            <div className="mt-3 flex items-center gap-2 rounded-sm border border-semantic-error-border bg-semantic-error-bg px-3 py-2 text-[12px] font-medium text-semantic-error">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              全局 Kill Switch 啟動中，所有「批准送出」動作已鎖定，請先於頂部解除。
+            </div>
+          )}
+
+          {visibleApprovals.length === 0 ? (
+            <div className="mt-4 rounded-md border border-dashed border-hairline-strong bg-surface-1 p-8 text-center">
+              <CheckCircle2 className="mx-auto h-6 w-6 text-semantic-success" />
+              <p className="mt-2 text-[13px] font-medium text-ink">目前待審批佇列已清空</p>
+              <p className="mt-1 text-[12px] text-ink-muted">
+                可點擊右上角「模擬新潛客進線」或切換至「全部」檢視歷史審批紀錄。
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {visibleApprovals.map((task) => {
+                const scan = getLiveScan(task.content);
+                const creativeAudit = auditHeadlineAndCreative(task.content, task.channel);
+                const isSelected = activeApproval?.id === task.id;
+                const isEditing = editingApprovalId === task.id;
+                const isHardLocked =
+                  scan.status === 'hard_locked' && !task.liabilityAcknowledged;
+                const isPending = task.status === 'pending';
+
+                return (
+                  <article
+                    key={task.id}
+                    onClick={() => setSelectedApprovalId(task.id)}
+                    className={`rounded-md border p-4 transition-colors ${
+                      isHardLocked
+                        ? 'border-semantic-error-border bg-canvas'
+                        : isSelected
+                          ? 'border-primary bg-canvas'
+                          : 'border-hairline bg-canvas hover:border-hairline-strong'
+                    }`}
+                  >
+                    {/* Card Top Metadata */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mono-metric rounded-xs bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                          {task.agentCode}
+                        </span>
+                        <span className="text-[13px] font-semibold text-ink">
+                          {task.leadName}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="sp-badge border border-hairline bg-surface-1 text-ink-muted mono-metric">
+                          {task.channel} · {task.costLabel}
+                        </span>
+                        {!isPending && (
+                          <span
+                            className={`sp-badge border mono-metric ${
+                              task.status === 'approved'
+                                ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                                : task.status === 'handoff_human'
+                                  ? 'border-accent-action/30 bg-surface-1 text-accent-action'
+                                  : 'border-hairline bg-surface-2 text-ink-muted'
+                            }`}
+                          >
+                            {task.status === 'approved'
+                              ? '已批准送出'
+                              : task.status === 'handoff_human'
+                                ? '已轉派真人'
+                                : '已駁回'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Cited Company Brain Points */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-medium text-ink-subtle">
+                        <Brain className="h-3 w-3" />
+                        引用企業大腦：
+                      </span>
+                      {task.citedBrainPoints.map((pt) => (
+                        <span
+                          key={pt}
+                          className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink-muted"
+                        >
+                          {pt}
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Draft Content or Inline Editor */}
+                    <div className="mt-3">
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <textarea
+                            rows={4}
+                            value={editDraftText}
+                            onChange={(e) => setEditDraftText(e.target.value)}
+                            className="w-full rounded-sm border border-accent-action bg-canvas p-2.5 text-[13px] leading-relaxed text-ink"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingApprovalId(null)}
+                              className="h-[30px] rounded-sm border border-hairline bg-canvas px-3 text-[12px] text-ink-muted"
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(task)}
+                              className="h-[30px] rounded-sm bg-primary px-3 text-[12px] font-medium text-on-primary"
+                            >
+                              儲存並重掃合規
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="whitespace-pre-line rounded-sm border border-hairline bg-surface-1 p-3 text-[13px] leading-relaxed text-ink">
+                          {task.content}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Live Compliance & AI Tone Scan Box */}
+                    <div className="mt-3 space-y-2">
+                      {scan.status === 'passed' ? (
+                        <div className="flex items-center gap-1.5 rounded-sm border border-semantic-success/30 bg-semantic-success-bg px-2.5 py-1.5 text-[12px] font-medium text-semantic-success">
+                          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                          台灣廣告合規與去 AI 味掃描通過（可安全送出）
+                        </div>
+                      ) : (
+                        <div
+                          className={`rounded-sm border p-2.5 text-[12px] ${
+                            scan.status === 'hard_locked'
+                              ? 'border-semantic-error-border bg-semantic-error-bg text-semantic-error'
+                              : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-semibold">
+                              {scan.status === 'hard_locked' ? (
+                                <>
+                                  <Lock className="h-3.5 w-3.5" />
+                                  高風險法規禁語硬鎖：命中 {scan.flaggedTerms.length} 個違規詞
+                                </>
+                              ) : (
+                                <>
+                                  <AlertTriangle className="h-3.5 w-3.5" />
+                                  偵測到 {scan.flaggedTerms.length} 個提醒詞 / {scan.aiStyleHits.length}{' '}
+                                  處 AI 腔調
+                                </>
+                              )}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleApplySafeRewrite(task.id, scan.rewrittenFullText);
+                              }}
+                              className="inline-flex h-[26px] items-center gap-1 rounded-xs border border-hairline-strong bg-canvas px-2 text-[11px] font-semibold text-ink hover:bg-surface-1"
+                            >
+                              <Wand2 className="h-3 w-3 text-accent-action" />
+                              一鍵套用合規安全詞
+                            </button>
+                          </div>
+
+                          <ul className="mt-2 space-y-1 text-[11px]">
+                            {scan.flaggedTerms.map((hit) => (
+                              <li key={hit.term}>
+                                • 命中「<strong>{hit.term}</strong>」→ {hit.regulation}（建議改為：
+                                {hit.safeReplacement}）
+                              </li>
+                            ))}
+                            {scan.aiStyleHits.map((aiHit) => (
+                              <li key={aiHit.term}>
+                                • 風格建議「<strong>{aiHit.term}</strong>」→ {aiHit.reason}（建議：
+                                {aiHit.plainRewrite}）
+                              </li>
+                            ))}
+                          </ul>
+
+                          {/* High-risk manual liability override checkbox */}
+                          {scan.status === 'hard_locked' && isPending && (
+                            <label
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-2.5 flex cursor-pointer items-start gap-2 rounded-xs border border-semantic-error-border bg-canvas p-2 text-[11px] font-medium text-ink"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(task.liabilityAcknowledged)}
+                                onChange={(e) =>
+                                  onUpdateApproval(task.id, {
+                                    liabilityAcknowledged: e.target.checked,
+                                    liabilityAckAt: e.target.checked
+                                      ? new Date().toISOString().slice(0, 19).replace('T', ' ')
+                                      : undefined,
+                                  })
+                                }
+                                className="mt-0.5"
+                              />
+                              <span>
+                                企業主自行承擔法規責任並寫入審核日誌（勾選後解除發送硬鎖）
+                              </span>
+                            </label>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Meta Andromeda Tip for Ad / GEO drafts */}
+                      {creativeAudit.metaAndromedaTip && (
+                        <div className="flex items-start gap-1.5 rounded-sm border border-hairline bg-surface-1 px-2.5 py-1.5 text-[11px] text-ink-muted">
+                          <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-action" />
+                          <span>{creativeAudit.metaAndromedaTip}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Action Buttons */}
+                    {isPending && (
+                      <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+                        <button
+                          type="button"
+                          disabled={isHardLocked || killSwitchActive}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleApproveTask(task);
+                          }}
+                          className="sp-btn-primary h-[32px] px-3 text-[12px] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {isHardLocked ? (
+                            <>
+                              <Lock className="h-3.5 w-3.5" />
+                              批准送出（法規硬鎖）
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              批准送出 (A)
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartEdit(task);
+                          }}
+                          className="sp-btn-secondary h-[32px] px-2.5 text-[12px]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          微調 (E)
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleHandoffTask(task.id);
+                          }}
+                          className="sp-btn-secondary h-[32px] px-2.5 text-[12px]"
+                        >
+                          <UserRoundCheck className="h-3.5 w-3.5" />
+                          轉真人 (H)
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRejectTask(task.id);
+                          }}
+                          className="sp-btn-danger h-[32px] px-2.5 text-[12px]"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          駁回 (X)
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* RIGHT COLUMN (30%): Lead Identity Stitch & PDPA Profile */}
+        <section aria-label="潛客歸戶檔案" className="sp-card flex flex-col p-4">
+          <div className="border-b border-hairline pb-2.5">
+            <h2 className="text-[14px] font-semibold text-ink">潛客歸戶檔案與合規留痕</h2>
+          </div>
+
+          {!activeLead ? (
+            <div className="py-8 text-center text-[13px] text-ink-muted">
+              請從左欄點選一筆進線名單檢視歸戶詳情。
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3.5 text-[13px]">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[15px] font-semibold text-ink">{activeLead.name}</h3>
+                  <span className="mono-metric rounded-xs border border-hairline bg-surface-1 px-2 py-0.5 text-[11px] font-semibold text-ink">
+                    預估 {formatNtd(activeLead.estimatedDealNtd)}
+                  </span>
+                </div>
+                <p className="mt-1 text-[12px] text-ink-muted">{activeLead.inquirySummary}</p>
+              </div>
+
+              {/* Identity Stitching */}
+              <div className="rounded-md border border-hairline bg-surface-1 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+                    <Link2 className="h-3.5 w-3.5 text-accent-action" />
+                    LINE + Email 雙軌歸戶
+                  </span>
+                  <span
+                    className={`sp-badge border text-[11px] ${
+                      activeLead.identityStitchStatus === 'matched_line_email'
+                        ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                        : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
+                    }`}
+                  >
+                    {activeLead.identityStitchStatus === 'matched_line_email'
+                      ? '雙軌已綁定'
+                      : '待補齊歸戶'}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 text-[12px]">
+                  <div className="flex items-center justify-between gap-2 rounded-xs bg-canvas px-2 py-1.5">
+                    <span className="inline-flex items-center gap-1 text-ink-muted">
+                      <MessageSquare className="h-3 w-3" />
+                      LINE User ID
+                    </span>
+                    <span className="mono-metric truncate text-[11px] text-ink">
+                      {activeLead.lineUserId ?? '尚未綁定'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-xs bg-canvas px-2 py-1.5">
+                    <span className="inline-flex items-center gap-1 text-ink-muted">
+                      <Mail className="h-3 w-3" />
+                      Email
+                    </span>
+                    <span className="mono-metric truncate text-[11px] text-ink">
+                      {activeLead.email ?? '尚未填寫'}
+                    </span>
+                  </div>
+                </div>
+
+                {activeLead.identityStitchStatus !== 'matched_line_email' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateLead(activeLead.id, {
+                        identityStitchStatus: 'matched_line_email',
+                        lineUserId: activeLead.lineUserId ?? 'U77c3a190e4b208f12c9',
+                        email: activeLead.email ?? 'verified.lead@example.tw',
+                      })
+                    }
+                    className="h-[30px] w-full rounded-sm border border-hairline bg-canvas text-[12px] font-medium text-accent-action hover:bg-surface-2"
+                  >
+                    模擬完成 LINE＋Email 雙軌歸戶
+                  </button>
+                )}
+              </div>
+
+              {/* Behavioral Psychology Strategy */}
+              <div className="rounded-md border border-hairline bg-surface-1 p-3">
+                <div className="text-[12px] font-semibold text-ink">套用行為心理學策略</div>
+                <p className="mt-1.5 text-[12px] leading-relaxed text-ink-muted">
+                  {activeLead.behavioralStrategy}
+                </p>
+              </div>
+
+              {/* PDPA Article 8 Consent Log */}
+              <div className="rounded-md border border-hairline bg-surface-1 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-ink">
+                    《個資法》第 8 條同意留痕
+                  </span>
+                  <span
+                    className={`sp-badge border text-[11px] ${
+                      activeLead.pdpaArticle8ConsentAt
+                        ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                        : 'border-semantic-error-border bg-semantic-error-bg text-semantic-error'
+                    }`}
+                  >
+                    {activeLead.pdpaArticle8ConsentAt ? '已留痕' : '尚未同意'}
+                  </span>
+                </div>
+
+                {activeLead.pdpaArticle8ConsentAt ? (
+                  <div className="mt-2 rounded-xs bg-canvas px-2.5 py-1.5 text-[11px] text-ink-muted mono-metric">
+                    同意時間戳：{activeLead.pdpaArticle8ConsentAt}
+                  </div>
+                ) : (
+                  <div className="mt-2 space-y-2">
+                    <p className="text-[11px] text-semantic-error">
+                      未取得個資法第 8 條告知同意前，不可自動加入 Email 培育序列。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLead(activeLead.id, {
+                          pdpaArticle8ConsentAt: new Date()
+                            .toISOString()
+                            .slice(0, 19)
+                            .replace('T', ' '),
+                        })
+                      }
+                      className="h-[30px] w-full rounded-sm border border-semantic-error-border bg-canvas text-[12px] font-medium text-semantic-error hover:bg-semantic-error-bg"
+                    >
+                      補發並記錄個資法第 8 條同意時間戳
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <MobileLinePreviewDialog
+        open={linePreviewOpen}
+        tenant={tenant}
+        task={activeApproval}
+        scan={activeApprovalScan}
+        killSwitchActive={killSwitchActive}
+        onApprove={(taskId) => {
+          const target = approvals.find((a) => a.id === taskId);
+          if (target) handleApproveTask(target);
+        }}
+        onApplySafeRewrite={handleApplySafeRewrite}
+        onReject={handleRejectTask}
+        onHandoff={handleHandoffTask}
+        onClose={() => setLinePreviewOpen(false)}
+      />
+    </div>
+  );
+}
