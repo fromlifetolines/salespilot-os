@@ -1,17 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertOctagon } from 'lucide-react';
 import { AgentsRosterView } from './components/agents/AgentsRosterView';
 import { CompanyBrainView } from './components/brain/CompanyBrainView';
 import { CommandCenterView } from './components/command/CommandCenterView';
 import { IntegrationsView } from './components/integrations/IntegrationsView';
 import { KillSwitchDialog } from './components/KillSwitchDialog';
+import { ManualDrawer } from './components/ManualDrawer';
 import { MobileBottomNav, MobileRouteStrip } from './components/MobileBottomNav';
+import { OnboardingGuideBar } from './components/OnboardingGuideBar';
 import { CeoReportView } from './components/reports/CeoReportView';
 import { SidebarNav } from './components/SidebarNav';
 import { ComplianceToolsView } from './components/tools/ComplianceToolsView';
 import { TopStatusBar } from './components/TopStatusBar';
 import { useHashRoute } from './hooks/useHashRoute';
 import { dataAdapter } from './services/dataAdapter';
+import {
+  getSupabaseRuntimeConfig,
+  SupabaseLiveClient,
+} from './services/supabaseAdapter';
 import type {
   AgentMode,
   ApprovalTask,
@@ -23,20 +29,81 @@ import type {
   GrowthPhase,
   IntegrationPreview,
   LeadItem,
+  RouteTabId,
   SalesPilotStoreState,
+  ViewPerspective,
 } from './types/salespilot';
 import { buildGeoDraftApprovalTask, type ParsedBrainResult } from './utils/brainParser';
 import { formatNtd, formatNumber } from './utils/format';
 
+const VIEW_MODE_KEY = 'salespilot_os_view_mode_v1';
+const GUIDE_COLLAPSED_KEY = 'salespilot_os_guide_collapsed_v1';
+const BOSS_ALLOWED_TABS: readonly RouteTabId[] = ['brain', 'command', 'reports'] as const;
+
 export function App() {
   const { activeTab, navigate } = useHashRoute();
+  const supabaseConfig = useMemo(() => getSupabaseRuntimeConfig(), []);
+  const supabaseClient = useMemo(
+    () => (supabaseConfig.enabled ? new SupabaseLiveClient(supabaseConfig) : null),
+    [supabaseConfig],
+  );
+  const activeDataMode: 'mock' | 'supabase' = supabaseClient ? 'supabase' : 'mock';
+
   const [store, setStore] = useState<SalesPilotStoreState>(() => dataAdapter.getState());
+  const [viewMode, setViewMode] = useState<ViewPerspective>(() => {
+    if (typeof window === 'undefined') return 'boss';
+    const saved = window.localStorage.getItem(VIEW_MODE_KEY);
+    return saved === 'agency' ? 'agency' : 'boss';
+  });
+  const [guideCollapsed, setGuideCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(GUIDE_COLLAPSED_KEY) === 'true';
+  });
+  const [manualOpen, setManualOpen] = useState(false);
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.innerWidth >= 768 && window.innerWidth < 1280;
   });
   const [killDialogOpen, setKillDialogOpen] = useState(false);
   const [resetFeedback, setResetFeedback] = useState<string | null>(null);
+
+  // Phase 2A Supabase live state
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(supabaseConfig.configError);
+  const [dispatchingTaskId, setDispatchingTaskId] = useState<string | null>(null);
+  const [dispatchNotice, setDispatchNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const syncFromSupabase = useCallback(async () => {
+    if (!supabaseClient) return;
+    setSyncLoading(true);
+    setSyncError(null);
+    try {
+      const liveState = await supabaseClient.loadWorkspaceState();
+      setStore((prev) => ({
+        ...liveState,
+        globalKillSwitch: prev.globalKillSwitch,
+        killSwitchTriggeredAt: prev.killSwitchTriggeredAt,
+      }));
+    } catch (err) {
+      setSyncError(
+        err instanceof Error
+          ? err.message
+          : '讀取 Supabase 雲端資料失敗，目前顯示本機安全退路資料。',
+      );
+    } finally {
+      setSyncLoading(false);
+    }
+  }, [supabaseClient]);
+
+  useEffect(() => {
+    if (supabaseClient) {
+      void syncFromSupabase();
+    }
+  }, [supabaseClient, syncFromSupabase]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -57,6 +124,26 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [resetFeedback]);
 
+  const handleChangeViewMode = (mode: ViewPerspective) => {
+    setViewMode(mode);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(VIEW_MODE_KEY, mode);
+    }
+    if (mode === 'boss' && !BOSS_ALLOWED_TABS.includes(activeTab)) {
+      navigate('command');
+    }
+  };
+
+  const handleToggleGuideCollapsed = () => {
+    setGuideCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(GUIDE_COLLAPSED_KEY, String(next));
+      }
+      return next;
+    });
+  };
+
   const tenants = Object.values(store.tenants).map((bundle) => bundle.tenant);
   const activeBundle =
     store.tenants[store.activeTenantId] ?? Object.values(store.tenants)[0];
@@ -65,15 +152,36 @@ export function App() {
   ).length;
 
   const handleSelectTenant = (tenantId: string) => {
+    setDispatchNotice(null);
+    if (supabaseClient) {
+      setStore((prev) => ({ ...prev, activeTenantId: tenantId }));
+      return;
+    }
     setStore(dataAdapter.setActiveTenant(tenantId));
   };
 
   const handleConfirmKillSwitch = () => {
+    if (supabaseClient) {
+      setStore((prev) => ({
+        ...prev,
+        globalKillSwitch: !prev.globalKillSwitch,
+        killSwitchTriggeredAt: !prev.globalKillSwitch
+          ? new Date().toISOString().slice(0, 19).replace('T', ' ')
+          : null,
+      }));
+      setKillDialogOpen(false);
+      return;
+    }
     setStore(dataAdapter.setGlobalKillSwitch(!store.globalKillSwitch));
     setKillDialogOpen(false);
   };
 
   const handleResetDemoData = () => {
+    if (supabaseClient) {
+      void syncFromSupabase();
+      setResetFeedback('已重新向 Supabase 同步最新資料');
+      return;
+    }
     setStore(dataAdapter.resetDemoData());
     setResetFeedback('已還原 3 家台灣企業預設範例資料');
   };
@@ -151,7 +259,65 @@ export function App() {
   };
 
   const handleUpdateApproval = (approvalId: string, patch: Partial<ApprovalTask>) => {
+    if (supabaseClient) {
+      setStore((prev) => {
+        const current = prev.tenants[activeBundle.tenant.id];
+        if (!current) return prev;
+        return {
+          ...prev,
+          tenants: {
+            ...prev.tenants,
+            [activeBundle.tenant.id]: {
+              ...current,
+              approvals: current.approvals.map((item) =>
+                item.id === approvalId ? { ...item, ...patch } : item,
+              ),
+            },
+          },
+        };
+      });
+      if (patch.status && patch.status !== 'approved') {
+        void supabaseClient
+          .patchApprovalRow(approvalId, { status: patch.status })
+          .then((res) => {
+            setDispatchNotice({
+              type: res.ok ? 'success' : 'error',
+              text: res.message,
+            });
+          });
+      }
+      return;
+    }
     setStore(dataAdapter.updateApprovalTask(activeBundle.tenant.id, approvalId, patch));
+  };
+
+  const handleApproveTaskAsync = async (task: ApprovalTask) => {
+    setDispatchNotice(null);
+    if (!supabaseClient) {
+      setStore(
+        dataAdapter.updateApprovalTask(activeBundle.tenant.id, task.id, {
+          status: 'approved',
+        }),
+      );
+      return;
+    }
+
+    setDispatchingTaskId(task.id);
+    const result = await supabaseClient.approveAndDispatchViaMake({
+      tenantKey: activeBundle.tenant.tenantKey ?? activeBundle.tenant.id,
+      task,
+      approvedText: task.content,
+    });
+    setDispatchingTaskId(null);
+
+    setDispatchNotice({
+      type: result.ok ? 'success' : 'error',
+      text: result.message,
+    });
+
+    if (result.ok) {
+      await syncFromSupabase();
+    }
   };
 
   // Tab 2: AI Agents handlers
@@ -203,10 +369,17 @@ export function App() {
         return (
           <CommandCenterView
             bundle={activeBundle}
+            dataMode={activeDataMode}
             killSwitchActive={store.globalKillSwitch}
+            syncLoading={syncLoading}
+            syncError={syncError}
+            dispatchingTaskId={dispatchingTaskId}
+            dispatchNotice={dispatchNotice}
+            onRefreshLive={() => void syncFromSupabase()}
             onSimulateIncomingLead={handleSimulateIncomingLead}
             onUpdateLead={handleUpdateLead}
             onUpdateApproval={handleUpdateApproval}
+            onApproveTaskAsync={handleApproveTaskAsync}
           />
         );
       case 'agents':
@@ -232,7 +405,7 @@ export function App() {
         return (
           <IntegrationsView
             bundle={activeBundle}
-            dataMode={dataAdapter.mode}
+            dataMode={activeDataMode}
             onUpdateIntegrations={handleUpdateIntegrations}
           />
         );
@@ -250,8 +423,19 @@ export function App() {
         activeTenant={activeBundle.tenant}
         report={activeBundle.report}
         killSwitchActive={store.globalKillSwitch}
+        viewMode={viewMode}
         onSelectTenant={handleSelectTenant}
+        onChangeViewMode={handleChangeViewMode}
+        onOpenManual={() => setManualOpen(true)}
         onRequestToggleKillSwitch={() => setKillDialogOpen(true)}
+      />
+
+      {/* Phase 1.5: Collapsible 3-Step Quick-Start Guide Bar */}
+      <OnboardingGuideBar
+        activeTab={activeTab}
+        collapsed={guideCollapsed}
+        onToggleCollapse={handleToggleGuideCollapsed}
+        onNavigate={navigate}
       />
 
       {/* Global Kill Switch Alert Banner */}
@@ -281,10 +465,10 @@ export function App() {
         </div>
       )}
 
-      {/* Compact Financial Ticker on Tablet / Mobile (< lg) */}
+      {/* Compact Financial Ticker on Tablet / Mobile (< xl) */}
       <div
         aria-label="行動版即時財務對帳條"
-        className="no-print grid grid-cols-2 gap-px border-b border-hairline bg-hairline text-[12px] sm:grid-cols-4 lg:hidden"
+        className="no-print grid grid-cols-2 gap-px border-b border-hairline bg-hairline text-[12px] sm:grid-cols-4 xl:hidden"
       >
         <div className="flex items-center justify-between bg-canvas px-3 py-1.5">
           <span className="text-ink-muted">本月進線</span>
@@ -312,18 +496,25 @@ export function App() {
         </div>
       </div>
 
-      {/* Mobile horizontal route strip for all 6 tabs */}
-      <MobileRouteStrip activeTab={activeTab} onNavigate={navigate} />
+      {/* Mobile horizontal route strip */}
+      <MobileRouteStrip
+        activeTab={activeTab}
+        viewMode={viewMode}
+        onNavigate={navigate}
+        onChangeViewMode={handleChangeViewMode}
+      />
 
       {/* Main Shell: Collapsible Left Sidebar + Workspace */}
       <div className="flex min-h-0 flex-1">
         <SidebarNav
           activeTab={activeTab}
+          viewMode={viewMode}
           collapsed={sidebarCollapsed}
-          dataMode={dataAdapter.mode}
+          dataMode={activeDataMode}
           pendingApprovalsCount={pendingApprovalsCount}
           resetFeedback={resetFeedback}
           onNavigate={navigate}
+          onChangeViewMode={handleChangeViewMode}
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
           onResetDemoData={handleResetDemoData}
         />
@@ -335,7 +526,15 @@ export function App() {
 
       <MobileBottomNav
         activeTab={activeTab}
+        viewMode={viewMode}
         pendingApprovalsCount={pendingApprovalsCount}
+        onNavigate={navigate}
+        onOpenManual={() => setManualOpen(true)}
+      />
+
+      <ManualDrawer
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
         onNavigate={navigate}
       />
 

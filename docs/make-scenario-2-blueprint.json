@@ -1,0 +1,100 @@
+{
+  "name": "SalesPilot #2 - 網頁核准後發送LINE回覆 (Push優先修正版)",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": { "x": 0, "y": 0 },
+        "notes": "綁定現有 SalesPilot #2 Custom Webhook（接收 approval_task_id, tenant_key, line_user_id, approved_text）"
+      }
+    },
+    {
+      "id": 2,
+      "module": "json:CreateJSON",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "to": "{{1.line_user_id}}",
+        "messages": [
+          {
+            "type": "text",
+            "text": "{{1.approved_text}}"
+          }
+        ]
+      },
+      "metadata": {
+        "designer": { "x": 300, "y": 0 },
+        "notes": "確保換行符號與引號經過合法 JSON 跳脫"
+      }
+    },
+    {
+      "id": 3,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": true,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "https://api.line.me/v2/bot/message/push",
+        "method": "post",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer <PASTE_YOUR_LINE_CHANNEL_ACCESS_TOKEN_HERE>"
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{{2.json}}",
+        "parseResponse": true,
+        "followRedirect": true,
+        "evaluateAllStatesAsErrors": true
+      },
+      "metadata": {
+        "designer": { "x": 600, "y": 0 },
+        "notes": "已開啟 Evaluate all states as errors；人工審批後 replyToken 多半過期，優先走 LINE Push API 確保送達"
+      }
+    },
+    {
+      "id": 4,
+      "module": "gateway:WebhookRespond",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "status": "200",
+        "body": "{\"ok\":true,\"approval_task_id\":\"{{1.approval_task_id}}\",\"line_status\":{{3.statusCode}}}",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "metadata": {
+        "designer": { "x": 900, "y": 0 },
+        "notes": "等 LINE API 真實回傳 200 後才回覆前端，杜絕假綠燈"
+      }
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "sequential": false
+    }
+  }
+}

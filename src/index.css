@@ -67,6 +67,16 @@ dialog:modal {
   box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.12);
 }
 
+dialog.sp-drawer-dialog:modal {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
 dialog::backdrop {
   background-color: rgba(15, 23, 42, 0.45);
   overflow: hidden;

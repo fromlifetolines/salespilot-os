@@ -15,7 +15,9 @@ dist-ssr
 
 # Secrets & environment
 .env
+.env.local
 .env.*
+.env.*.local
 !.env.example
 *.pem
 *.key

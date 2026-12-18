@@ -10,7 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
-import type { RouteTabId } from '../types/salespilot';
+import type { RouteTabId, ViewPerspective } from '../types/salespilot';
 
 export interface NavItemConfig {
   id: RouteTabId;
@@ -18,6 +18,7 @@ export interface NavItemConfig {
   label: string;
   shortLabel: string;
   hash: string;
+  bossVisible: boolean;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -28,6 +29,7 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     label: '企業大腦建檔',
     shortLabel: '企業大腦',
     hash: '#/brain',
+    bossVisible: true,
     icon: Brain,
   },
   {
@@ -36,6 +38,7 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     label: '業務指揮台',
     shortLabel: '指揮台',
     hash: '#/command',
+    bossVisible: true,
     icon: Radar,
   },
   {
@@ -44,6 +47,7 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     label: 'AI 虛擬員工',
     shortLabel: 'AI 員工',
     hash: '#/agents',
+    bossVisible: false,
     icon: Bot,
   },
   {
@@ -52,14 +56,16 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     label: '合規與省費工具箱',
     shortLabel: '合規省費',
     hash: '#/tools',
+    bossVisible: false,
     icon: ShieldCheck,
   },
   {
     id: 'reports',
     indexLabel: '4',
     label: 'CEO 白話月報',
-    shortLabel: 'CEO 月報',
+    shortLabel: '戰報月報',
     hash: '#/reports',
+    bossVisible: true,
     icon: FileBarChart2,
   },
   {
@@ -68,31 +74,45 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     label: '系統架構與接線狀態',
     shortLabel: '架構接線',
     hash: '#/architecture',
+    bossVisible: false,
     icon: Cable,
   },
 ] as const;
 
+export function getVisibleNavItems(viewMode: ViewPerspective): readonly NavItemConfig[] {
+  if (viewMode === 'boss') {
+    return NAV_ITEMS.filter((item) => item.bossVisible);
+  }
+  return NAV_ITEMS;
+}
+
 interface SidebarNavProps {
   activeTab: RouteTabId;
+  viewMode: ViewPerspective;
   collapsed: boolean;
   dataMode: 'mock' | 'supabase';
   pendingApprovalsCount: number;
   resetFeedback: string | null;
   onNavigate: (tab: RouteTabId) => void;
+  onChangeViewMode: (mode: ViewPerspective) => void;
   onToggleCollapse: () => void;
   onResetDemoData: () => void;
 }
 
 export function SidebarNav({
   activeTab,
+  viewMode,
   collapsed,
   dataMode,
   pendingApprovalsCount,
   resetFeedback,
   onNavigate,
+  onChangeViewMode,
   onToggleCollapse,
   onResetDemoData,
 }: SidebarNavProps) {
+  const visibleItems = getVisibleNavItems(viewMode);
+
   return (
     <aside
       aria-label="主導覽列"
@@ -108,7 +128,7 @@ export function SidebarNav({
         >
           {!collapsed && (
             <span className="text-[11px] font-semibold tracking-wider text-ink-subtle">
-              作戰室導覽
+              {viewMode === 'boss' ? '老闆極簡導覽' : '代理商完整導覽'}
             </span>
           )}
           <button
@@ -127,7 +147,7 @@ export function SidebarNav({
         </div>
 
         <nav className="space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -173,6 +193,19 @@ export function SidebarNav({
             );
           })}
         </nav>
+
+        {!collapsed && viewMode === 'boss' && (
+          <button
+            type="button"
+            onClick={() => onChangeViewMode('agency')}
+            className="mt-3 w-full rounded-sm border border-dashed border-hairline-strong bg-transparent px-2.5 py-2 text-left text-[11px] text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            需要進階工具或接線設定？
+            <span className="mt-0.5 block font-semibold text-accent-action">
+              切換至代理商完整視角（6 分頁）→
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Bottom DataAdapter Status & Reset Demo Action */}
@@ -181,12 +214,20 @@ export function SidebarNav({
           <div className="space-y-2 rounded-md border border-hairline bg-canvas p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-ink-muted">資料層模式</span>
-              <span className="mono-metric rounded-xs bg-surface-1 px-1.5 py-0.5 text-[11px] font-medium text-ink">
+              <span
+                className={`mono-metric rounded-xs px-1.5 py-0.5 text-[11px] font-medium ${
+                  dataMode === 'supabase'
+                    ? 'bg-semantic-success-bg text-semantic-success'
+                    : 'bg-surface-1 text-ink'
+                }`}
+              >
                 {dataMode === 'mock' ? '[MOCK]' : 'SUPABASE'}
               </span>
             </div>
             <p className="text-[11px] leading-snug text-ink-subtle">
-              操作狀態自動寫入本機 localStorage，重整頁面不遺失。
+              {dataMode === 'supabase'
+                ? '已連線 Supabase 真實多租戶資料庫與 Make #2 核准發送。'
+                : '操作狀態自動寫入本機 localStorage，重整頁面不遺失。'}
             </p>
             <button
               type="button"
@@ -194,7 +235,7 @@ export function SidebarNav({
               className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-sm border border-hairline bg-surface-1 text-[12px] font-medium text-ink-muted transition-colors hover:border-hairline-strong hover:bg-surface-2 hover:text-ink"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              一鍵重置範例資料
+              {dataMode === 'supabase' ? '重新同步 Supabase' : '一鍵重置範例資料'}
             </button>
             {resetFeedback && (
               <p className="text-[11px] font-medium text-semantic-success" role="status">
@@ -207,8 +248,8 @@ export function SidebarNav({
             <button
               type="button"
               onClick={onResetDemoData}
-              title="一鍵重置範例資料"
-              aria-label="一鍵重置範例資料"
+              title={dataMode === 'supabase' ? '重新同步 Supabase' : '一鍵重置範例資料'}
+              aria-label={dataMode === 'supabase' ? '重新同步 Supabase' : '一鍵重置範例資料'}
               className="flex h-9 w-9 items-center justify-center rounded-sm border border-hairline bg-canvas text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink"
             >
               <RotateCcw className="h-4 w-4" />

@@ -11,6 +11,7 @@ import {
   Mail,
   MessageSquare,
   Plus,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -31,13 +32,20 @@ import { MobileLinePreviewDialog } from './MobileLinePreviewDialog';
 
 interface CommandCenterViewProps {
   bundle: TenantWorkspaceBundle;
+  dataMode?: 'mock' | 'supabase';
   killSwitchActive: boolean;
+  syncLoading?: boolean;
+  syncError?: string | null;
+  dispatchingTaskId?: string | null;
+  dispatchNotice?: { type: 'success' | 'error'; text: string } | null;
+  onRefreshLive?: () => void;
   onSimulateIncomingLead: (
     lead: Omit<LeadItem, 'id' | 'tenantId' | 'createdAt'>,
     approval: Omit<ApprovalTask, 'id' | 'tenantId' | 'leadId' | 'createdAt'>,
   ) => { leadId: string; approvalId: string };
   onUpdateLead: (leadId: string, patch: Partial<LeadItem>) => void;
   onUpdateApproval: (approvalId: string, patch: Partial<ApprovalTask>) => void;
+  onApproveTaskAsync?: (task: ApprovalTask) => Promise<void> | void;
 }
 
 const PIPELINE_STEPS = [
@@ -211,10 +219,17 @@ function buildSimulatedPayload(bundle: TenantWorkspaceBundle): {
 
 export function CommandCenterView({
   bundle,
+  dataMode = 'mock',
   killSwitchActive,
+  syncLoading = false,
+  syncError = null,
+  dispatchingTaskId = null,
+  dispatchNotice = null,
+  onRefreshLive,
   onSimulateIncomingLead,
   onUpdateLead,
   onUpdateApproval,
+  onApproveTaskAsync,
 }: CommandCenterViewProps) {
   const { tenant, brain, leads, approvals } = bundle;
 
@@ -330,12 +345,16 @@ export function CommandCenterView({
 
   const handleApproveTask = useCallback(
     (task: ApprovalTask) => {
-      if (killSwitchActive || task.status !== 'pending') return;
+      if (killSwitchActive || task.status !== 'pending' || dispatchingTaskId === task.id) return;
       const scan = getLiveScan(task.content);
       if (scan.status === 'hard_locked' && !task.liabilityAcknowledged) return;
+      if (onApproveTaskAsync) {
+        void onApproveTaskAsync(task);
+        return;
+      }
       onUpdateApproval(task.id, { status: 'approved' });
     },
-    [getLiveScan, killSwitchActive, onUpdateApproval],
+    [dispatchingTaskId, getLiveScan, killSwitchActive, onApproveTaskAsync, onUpdateApproval],
   );
 
   const handleRejectTask = useCallback(
@@ -446,6 +465,11 @@ export function CommandCenterView({
             <span className="sp-badge border border-hairline bg-canvas text-ink-muted mono-metric">
               2 分鐘 SLA 作戰台
             </span>
+            {dataMode === 'supabase' && (
+              <span className="sp-badge border border-semantic-success/30 bg-semantic-success-bg text-semantic-success mono-metric">
+                Supabase 真實連線
+              </span>
+            )}
           </div>
           <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.025em] text-ink">
             三欄業務指揮台
@@ -453,6 +477,17 @@ export function CommandCenterView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {dataMode === 'supabase' && onRefreshLive && (
+            <button
+              type="button"
+              disabled={syncLoading}
+              onClick={onRefreshLive}
+              className="sp-btn-secondary min-h-[44px] md:min-h-[36px]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncLoading ? 'animate-spin' : ''}`} />
+              同步雲端草稿
+            </button>
+          )}
           <div className="hidden items-center gap-1.5 rounded-sm border border-hairline bg-canvas px-2.5 py-1.5 text-[11px] text-ink-muted lg:flex mono-metric">
             <span>快捷鍵：</span>
             <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
@@ -643,6 +678,34 @@ export function CommandCenterView({
             </div>
           </div>
 
+          {syncError && (
+            <div
+              role="alert"
+              className="mt-3 flex items-center gap-2 rounded-sm border border-semantic-error-border bg-semantic-error-bg px-3 py-2 text-[12px] font-medium text-semantic-error"
+            >
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>{syncError}</span>
+            </div>
+          )}
+
+          {dispatchNotice && (
+            <div
+              role="status"
+              className={`mt-3 flex items-center gap-2 rounded-sm border px-3 py-2 text-[12px] font-medium ${
+                dispatchNotice.type === 'success'
+                  ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                  : 'border-semantic-error-border bg-semantic-error-bg text-semantic-error'
+              }`}
+            >
+              {dispatchNotice.type === 'success' ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+              )}
+              <span>{dispatchNotice.text}</span>
+            </div>
+          )}
+
           {killSwitchActive && (
             <div
               role="alert"
@@ -745,6 +808,14 @@ export function CommandCenterView({
                         </span>
                       ))}
                     </div>
+
+                    {/* Original Customer LINE Message (when loaded from Supabase approval_tasks) */}
+                    {task.customerMessage && (
+                      <div className="mt-2.5 rounded-sm border border-hairline bg-canvas px-3 py-2 text-[12px]">
+                        <span className="font-semibold text-ink">客戶原始來訊：</span>
+                        <span className="text-ink-muted">{task.customerMessage}</span>
+                      </div>
+                    )}
 
                     {/* Draft Content or Inline Editor */}
                     <div className="mt-3">
@@ -880,14 +951,21 @@ export function CommandCenterView({
                       <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
                         <button
                           type="button"
-                          disabled={isHardLocked || killSwitchActive}
+                          disabled={
+                            isHardLocked || killSwitchActive || dispatchingTaskId === task.id
+                          }
                           onClick={(e) => {
                             e.stopPropagation();
                             handleApproveTask(task);
                           }}
                           className="sp-btn-primary min-h-[44px] px-3 text-[12px] disabled:cursor-not-allowed disabled:opacity-40 md:h-[32px] md:min-h-0"
                         >
-                          {killSwitchActive ? (
+                          {dispatchingTaskId === task.id ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              發送 LINE 回覆中...
+                            </>
+                          ) : killSwitchActive ? (
                             <>
                               <Lock className="h-3.5 w-3.5" />
                               批准送出（緊急煞車中）

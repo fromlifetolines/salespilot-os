@@ -10,6 +10,8 @@ export type ComplianceLevel = 'normal' | 'high-risk';
 
 export type GrowthPhase = 1 | 2 | 3;
 
+export type ViewPerspective = 'boss' | 'agency';
+
 export type RouteTabId =
   | 'brain'
   | 'command'
@@ -55,6 +57,7 @@ export interface IntegrationPreview {
 
 export interface Tenant {
   id: string;
+  tenantKey?: string;
   name: string;
   shortName: string;
   industry: string;
@@ -196,6 +199,11 @@ export interface ApprovalTask {
   };
   liabilityAcknowledged?: boolean;
   liabilityAckAt?: string;
+  customerMessage?: string;
+  lineUserId?: string | null;
+  replyToken?: string | null;
+  supabaseRowId?: string;
+  dispatchStatusNote?: string;
   status: 'pending' | 'approved' | 'edited' | 'rejected' | 'handoff_human';
   createdAt: string;
 }
