@@ -39,6 +39,10 @@ metadata:
   1. **公開識別碼與密鑰分離契約**：前端與 `public.tenant_tracking_configs` **嚴禁儲存** Meta CAPI Access Token、Google Ads Developer Token、OAuth Refresh Token 或 App Secret（未來接通 API 一律由 Make.com / Edge Function Secrets 持有）。
   2. **追蹤狀態誠實邊界契約**：未接通真實平台 API 前，禁止自動將 EMQ、去重率或回傳延遲顯示為綠色已達標假數字；預設一律為 `pending`（待實測），手動切為 `passed` 或 `failed` 時必須附註量測值／查核備註與查核日期。
   3. `public.tenant_tracking_configs` 由網頁端擁有；Make #1 後續任何操作**禁止覆蓋或依賴此表**。
+- **波次 5 公開門面隔離、誠實與雙重索引開關契約**：
+  1. **公開門面隔離與誠實契約**：`/lp/` 禁止露出代理商內部武器名稱（`Sales Kit`、`異議應答卡`、`真實截圖裝框器`）或管理員信箱；無真實公開數字價格前禁止輸出假 `Offer.price`（包含 `0`）；禁止虛構 `aggregateRating`、評價或未經確認的業績數據。
+  2. **雙重索引開關契約**：僅當 `LP_INDEXABLE === 'true'` **且** `VITE_SITE_URL` 通過嚴格正式網域驗證（HTTPS、無帳密/query/hash、非 `github.io`/`pages.dev`/`localhost`/IP/`example.com`/`.local`）時，才允許輸出 `index, follow`、`sitemap.xml` 與放行版 `robots.txt`；其餘所有情況一律安全降級為 `noindex, nofollow` 與 `Disallow: /`。
+  3. **信箱碰撞防呆**：`VITE_PUBLIC_CONTACT_EMAIL` 與 `VITE_ADMIN_EMAILS` 相撞且未設 `ALLOW_SHARED_CONTACT_EMAIL=true` 時，拒絕輸出該信箱至公開 HTML。
 
 ## 2. 既定技術分工（不可任意推翻）
 - **前端介面（GitHub Pages 靜態 SPA）**：React + TypeScript + Vite + Tailwind CSS v3.4，採 Hash 路由（`#/brain`、`#/command`、`#/ads`、`#/reports`、`#/admin`）。
