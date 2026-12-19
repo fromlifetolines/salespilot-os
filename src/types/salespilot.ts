@@ -448,6 +448,15 @@ export interface MonthlyReport {
   geoOpportunityQueries: GeoOpportunityQuery[];
 }
 
+export interface LifecycleConfig {
+  tenantKey: string;
+  enabledSequences: Record<string, boolean>;
+  handoffSla: Record<string, { checked: boolean; note?: string; updatedAt?: string }>;
+  segmentNotes: Record<string, string>;
+  hygieneChecks: Record<string, { checked: boolean; checkedAt?: string; note?: string }>;
+  updatedAt?: string;
+}
+
 export interface TenantWorkspaceBundle {
   tenant: Tenant;
   brain: CompanyBrain;

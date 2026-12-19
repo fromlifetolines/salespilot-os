@@ -1,0 +1,266 @@
+{
+  "version": "wave3-v1",
+  "honestStatusBanner": "劇本規劃 · 尚未接通自動發送",
+  "sequences": [
+    {
+      "id": "welcome",
+      "name": "歡迎序列（新名單首 14 天培育）",
+      "bossSummary": "讓剛留資料的新朋友在兩週內看懂我們能幫什麼、降低第一次接觸的猶豫。",
+      "triggerRule": "新增名單且已完成基本聯絡資訊綁定時啟動（規劃中，需待後續排程接通）",
+      "exitCondition": "客戶主動預約諮詢、進入成交階段，或回覆退訂／不再聯繫",
+      "channelPlan": "Email 為主，高意圖者輔以人工核准之 LINE 跟進",
+      "steps": [
+        {
+          "dayLabel": "Day 0",
+          "bossStep": "確認收到與交付承諾資料",
+          "goal": "即時建立信任，交代後續預計聯絡頻率",
+          "contentFocus": "直述對方申請的重點資料與下一步可執行的 1 個動作，不推銷高單價方案。",
+          "exitHint": "若當下直接回覆詢問報價，立即轉交真人業務並停止序列。"
+        },
+        {
+          "dayLabel": "Day 1",
+          "bossStep": "釐清最常見的 1 個誤區",
+          "goal": "降低試錯焦慮，凸顯自身差異化原則",
+          "contentFocus": "拆解客戶最常卡關的盲點，搭配實際做法與流程透明度說明。",
+          "exitHint": "已回覆痛點或提出具體需求者移至高意圖名單。"
+        },
+        {
+          "dayLabel": "Day 3",
+          "bossStep": "導入流程與時程透明表",
+          "goal": "回答「開始合作會發生什麼事」",
+          "contentFocus": "以 3 步驟說明配合方式、預計投入時間與需要對方準備的素材。",
+          "exitHint": "點擊預約連結或詢問檔期者轉入人工對接。"
+        },
+        {
+          "dayLabel": "Day 6",
+          "bossStep": "適合與不適合對象對照",
+          "goal": "篩選真正契合的客群，節省雙方時間",
+          "contentFocus": "誠實列出 3 種適合導入情境與 2 種暫不建議情況，強化專業度。",
+          "exitHint": "對方表示暫無需求時移出活躍名單，改列季度問候。"
+        },
+        {
+          "dayLabel": "Day 10",
+          "bossStep": "風險與常見問題拆解",
+          "goal": "回應價格、資安與停用自由度等核心顧慮",
+          "contentFocus": "逐項回答 3 個高頻異議，清楚說明人工把關與隨時暫停機制。",
+          "exitHint": "進入報價討論後結束培育序列。"
+        },
+        {
+          "dayLabel": "Day 14",
+          "bossStep": "輕量盤點邀請與結尾確認",
+          "goal": "提供無壓力收斂入口",
+          "contentFocus": "詢問目前是否仍需要相關支援，提供預約短會議或保留資訊兩種選項。",
+          "exitHint": "未回應者結束歡迎序列，待 30–60 天後依互動度決定是否喚回。"
+        }
+      ]
+    },
+    {
+      "id": "cold_outreach",
+      "name": "冷開發序列（陌生高契合名單破冰）",
+      "bossSummary": "針對尚未認識我們的潛在企業窗口，用 4 次克制溝通確認對方是否有對應痛點。",
+      "triggerRule": "確認符合目標客群條件且具備合法公開商務聯絡方式（需遵守個資法與退訂機制）",
+      "exitCondition": "任何一次回覆表達興趣、明確婉拒，或 4 封寄畢未互動",
+      "channelPlan": "Email 1 對 1 純文字短訊風格（禁止誇大促銷模板）",
+      "steps": [
+        {
+          "dayLabel": "第 1 封（Day 0）",
+          "bossStep": "問題切入",
+          "goal": "用 3 句話指出該產業常見的真實耗損",
+          "contentFocus": "聚焦單一具體流程問題（例如詢價漏接或廣告對帳失真），結尾只問一個是非確認題。",
+          "exitHint": "收到回覆即轉由真人接手。"
+        },
+        {
+          "dayLabel": "第 2 封（Day 3）",
+          "bossStep": "價值證明",
+          "goal": "補充我們處理此問題的方法與可驗證原則",
+          "contentFocus": "說明透明計算方式與把關步驟，禁止編造未驗證的轉換率或誇張承諾。",
+          "exitHint": "表達想進一步看架構者轉入討論階段。"
+        },
+        {
+          "dayLabel": "第 3 封（Day 7）",
+          "bossStep": "破除顧慮",
+          "goal": "化解導入成本與變更現有流程的阻力",
+          "contentFocus": "強調不需一次重做舊系統，說明可從低風險小範圍驗證開始。",
+          "exitHint": "詢問範圍或預算時轉交業務主管。"
+        },
+        {
+          "dayLabel": "第 4 封（Day 12）",
+          "bossStep": "輕量結案",
+          "goal": "禮貌收尾並保留未來聯繫善意",
+          "contentFocus": "說明本次不再重複打擾，留下必要時可回信的單一窗口。",
+          "exitHint": "寄出後自動停止該輪冷開發。"
+        }
+      ]
+    },
+    {
+      "id": "recovery",
+      "name": "棄單／未成交挽回序列（流失提醒）",
+      "bossSummary": "針對曾詢問報價或表達興趣但超過 48 小時沒下文的名單，做有分寸的排查與挽回。",
+      "triggerRule": "名單進入報價／高意圖階段後逾 48 小時未成交且未標記不再聯繫",
+      "exitCondition": "客戶完成成交、明確告知已選他牌或要求暫緩聯繫",
+      "channelPlan": "人工核准後由 LINE 或 Email 發送（每封必須經過禁語檢查）",
+      "steps": [
+        {
+          "dayLabel": "第 1 封（48 小時）",
+          "bossStep": "輕量提醒與確認卡點",
+          "goal": "避免對方純粹忘記或漏看報價說明",
+          "contentFocus": "簡短確認是否有收到前次資料，詢問是否需要補充說明某一個細節。",
+          "exitHint": "客戶回覆新疑問時改由真人即時對談。"
+        },
+        {
+          "dayLabel": "第 2 封（Day 5）",
+          "bossStep": "疑慮排查",
+          "goal": "找出未決策的真正原因（預算／時程／內部評估）",
+          "contentFocus": "提供 2 至 3 個常見考量選項讓對方快速回覆，降低打字負擔。",
+          "exitHint": "確認暫緩時程者設定提醒日期，停止挽回。"
+        },
+        {
+          "dayLabel": "第 3 封（Day 10）",
+          "bossStep": "替代低門檻方案",
+          "goal": "若完整方案門檻過高，提供較小的驗證切入點",
+          "contentFocus": "介紹單次體檢或局部試點等較低承諾選項，禁止任意承諾未授權折扣。",
+          "exitHint": "接受低門檻項目後進入新交易紀錄。"
+        },
+        {
+          "dayLabel": "第 4 封（Day 18）",
+          "bossStep": "歸檔確認",
+          "goal": "整理結案原因並反哺後續內容優化",
+          "contentFocus": "確認是否先暫緩結案，並於後台誠實記錄未成交原因供團隊檢討。",
+          "exitHint": "未回覆者更新為暫緩觀察，不再高頻催促。"
+        }
+      ]
+    }
+  ],
+  "segmentationDimensions": [
+    {
+      "id": "behavior",
+      "label": "行為（Behavior）",
+      "bossDefinition": "看客人實際問了什麼、有沒有點預約或詢問價格。",
+      "exampleSegments": [
+        "曾詢問報價或費用明細",
+        "主動詢問預約／導入檔期",
+        "僅領取說明資料、尚未提問"
+      ],
+      "fieldMapping": "leads.intent_level, approval_tasks.customer_message",
+      "status": "live",
+      "statusLabel": "已具備欄位"
+    },
+    {
+      "id": "engagement",
+      "label": "互動（Engagement）",
+      "bossDefinition": "看最近有沒有來回訊息，以及是不是超過 48 小時沒回覆。",
+      "exampleSegments": [
+        "近 48 小時內有新訊息待跟進",
+        "7 天內有雙向往返討論",
+        "超過 30 天無互動（冷名單）"
+      ],
+      "fieldMapping": "leads.last_customer_message_at, leads.snooze_until",
+      "status": "live",
+      "statusLabel": "已具備欄位"
+    },
+    {
+      "id": "source",
+      "label": "來源（Source）",
+      "bossDefinition": "區分客人是從 LINE、網站表單，還是哪一則廣告活動進來的。",
+      "exampleSegments": [
+        "LINE 官方帳號自然進線",
+        "Meta 廣告特定切角（utm_content）",
+        "Google 搜尋意圖關鍵字"
+      ],
+      "fieldMapping": "leads.utm_source, leads.utm_medium, leads.utm_campaign, leads.utm_content",
+      "status": "planned",
+      "statusLabel": "待波次 4 接入"
+    },
+    {
+      "id": "lifecycle_stage",
+      "label": "生命週期階段（Lifecycle Stage）",
+      "bossDefinition": "清楚標記現在是新認識、正在洽談、已成交，還是沒談成。",
+      "exampleSegments": [
+        "洽談中（open）",
+        "已成交（won）",
+        "未成交並留有原因（lost）"
+      ],
+      "fieldMapping": "leads.deal_status, leads.lost_reason, leads.deal_closed_at",
+      "status": "live",
+      "statusLabel": "已具備欄位"
+    },
+    {
+      "id": "topic_interest",
+      "label": "興趣主題（Topic Interest）",
+      "bossDefinition": "依客戶最在意的問題分類，方便後續推對應的教學與說明內容。",
+      "exampleSegments": [
+        "廣告投放與追蹤失真",
+        "LINE 自動回覆與省費",
+        "品牌視覺與內容合規"
+      ],
+      "fieldMapping": "tags.topic_interest (planned JSONB / join table)",
+      "status": "planned",
+      "statusLabel": "待波次 4 接入"
+    },
+    {
+      "id": "customer_value",
+      "label": "客戶價值（Customer Value）",
+      "bossDefinition": "依實際成交金額分層，把業務時間優先留給高貢獻客戶。",
+      "exampleSegments": [
+        "已成交高客單客戶（高於租戶均價）",
+        "一般標準單客戶",
+        "尚未填寫成交金額（待追蹤）"
+      ],
+      "fieldMapping": "leads.deal_value, leads.deal_currency, tenants.unit_economics.avg_order_value",
+      "status": "live",
+      "statusLabel": "已具備欄位"
+    }
+  ],
+  "handoffSlaChecklist": [
+    {
+      "id": "sla_mql_trigger",
+      "bossLabel": "明確定義哪些詢問必須馬上交給真人",
+      "expertLabel": "MQL→SQL 觸發條件：涉及報價、合約、客訴或高意圖預約即攔截",
+      "targetText": "所有報價／合約／客訴一律人工接手"
+    },
+    {
+      "id": "sla_response_time",
+      "bossLabel": "高意圖新名單首輪回覆時限",
+      "expertLabel": "高意圖 intent_level = high 進線首輪人工審批 SLA",
+      "targetText": "建議營業時間內 2 分鐘至 2 小時內回應"
+    },
+    {
+      "id": "sla_48h_followup",
+      "bossLabel": "超過 48 小時沒動靜要提醒追單",
+      "expertLabel": "依 leads.last_customer_message_at 與 snooze_until 檢視 48h 警報清單",
+      "targetText": "每日早晚巡檢一次待追單名單"
+    },
+    {
+      "id": "sla_deal_writeback",
+      "bossLabel": "談完後確實回填「成交金額」或「沒成交原因」",
+      "expertLabel": "回寫 leads.deal_status / deal_value / lost_reason（禁止 Make #1 覆蓋）",
+      "targetText": "結案當日完成狀態與真實金額紀錄"
+    }
+  ],
+  "listHygieneChecklist": [
+    {
+      "id": "hygiene_dedup",
+      "bossLabel": "每季檢查並合併重複的客戶聯絡資料",
+      "expertLabel": "依 line_user_id 與 email 進行跨通路去重歸戶檢查",
+      "cadence": "每季一次"
+    },
+    {
+      "id": "hygiene_consent",
+      "bossLabel": "核對是否都有保留客戶同意聯繫的時間紀錄",
+      "expertLabel": "稽核 leads.pdpa_consent_at 與退訂／拒絕行銷標記",
+      "cadence": "每季一次"
+    },
+    {
+      "id": "hygiene_inactive",
+      "bossLabel": "超過 90 天完全沒互動的冷名單先停發推播",
+      "expertLabel": "隔離 >90 天無互動名單，避免傷及網域信譽與 LINE 額度",
+      "cadence": "每季一次"
+    },
+    {
+      "id": "hygiene_forbidden_sync",
+      "bossLabel": "確認培育草稿同步套用最新的禁語黑名單",
+      "expertLabel": "檢核公司 forbiddenWords 與 brand_kit.avoidedTerms 已注入模板 Prompt",
+      "cadence": "每月或調整規範時"
+    }
+  ]
+}

@@ -188,6 +188,8 @@ function renderPage({
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}" />
+  <meta property="og:site_name" content="SalesPilot OS" />
+  <meta property="og:title" content="${esc(title)}" />
   <meta name="robots" content="${robotsMeta}" />
   ${canonicalTag}
   <link rel="icon" type="image/svg+xml" href="${prefix}assets/favicon.svg" />
@@ -198,8 +200,8 @@ function renderPage({
 <body>
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand-link" href="${prefix}index.html">
-        <img src="${prefix}assets/logo.svg" alt="SalesPilot OS" width="120" height="32" />
+      <a class="brand-link" href="${prefix}index.html" aria-label="SalesPilot OS 首頁">
+        <img src="${prefix}assets/logo.svg" alt="SalesPilot OS" width="148" height="32" style="display:block;max-width:100%;height:auto;" />
       </a>
       <nav class="top-nav" aria-label="主導覽">
         <a href="${prefix}pricing/index.html"${relPath.startsWith('pricing') ? ' aria-current="page"' : ''}>方案與導入</a>

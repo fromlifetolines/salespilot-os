@@ -143,3 +143,9 @@ spacing:
   2. **按鈕前景墨色**：對比主色背景，自動在 `#FFFFFF` 與 `#09090B` 間擇高對比度者。
   3. **紙本分隔線可見度**：裝飾分隔線相對於 `#FFFFFF` 需 `>= 1.5:1`；不達標時列印輸出退回 `#18181B`。
 - **Logo 安全規格**：僅接受 `PNG` / `WebP` / `JPEG`（拒絕 `SVG`，杜絕 XSS）；瀏覽器 Canvas 等比例縮放至寬度 `<= 400px` 且輸出 `<= 120KB`，隔離存放於 `tenant_brand_assets`（禁止寫入 `tenants`）。
+
+## 12. 波次 3：One-Pager 與 16:9 提案簡報列印排版規範
+- **套色隔離原則**：匯出之 A4 One-Pager 與 11 頁 16:9 提案簡報，預設一律鎖定 `SalesPilot OS` 單色基調（`#171717` / `#FAFAFA`）；僅於管理員明確指定套用客戶 `brand_kit` 時，套用白名單字體與 3 層 WCAG 2.1 安全色（白底文字 `>= 4.5:1`、大字 `>= 3:1`、紙本分隔線 `>= 1.5:1`），嚴禁回頭污染後台操作介面。
+- **列印色彩與零空白頁**：所有印刷模板強制啟用 `print-color-adjust: exact; -webkit-print-color-adjust: exact;`；A4 One-Pager 維持單頁 3 區塊並於預覽區即時偵測高度溢位；11 頁 16:9 簡報 `@media print` 僅於第 1–10 頁設定 `break-after: page;`，嚴禁第 11 頁產生多餘空白頁。
+- **零 `<script>` 安全輸出**：匯出之獨立 HTML 提案簡報與 One-Pager 含 `0` 個 `<script>` 標籤，並對所有使用者欄位進行 HTML Entity 轉義及連結協議白名單過濾（阻擋 `javascript:` / `data:`），防止企業信箱或通訊軟體擋檔與 XSS。
+- **截圖裝框器對比自動切換**：畫布底色切換（`#FAFAFA` / `#FFFFFF` / `#171717` / 客戶主色）時，標題、浮水印與數字圓點必須透過 `evaluateBrandKitWcag` 自動決定 `#FFFFFF` 或 `#09090B` 前景色，杜絕深底暗字消失。

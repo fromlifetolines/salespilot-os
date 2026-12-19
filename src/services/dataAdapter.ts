@@ -1,5 +1,9 @@
 import { createInitialMockState } from '../data/mockTenants';
 import { computeReadinessScore } from '../utils/brainParser';
+import {
+  loadDemoLifecycleConfig,
+  saveDemoLifecycleConfig,
+} from './lifecycle';
 import { DEFAULT_ROUTING_CONFIG } from './supabaseAdapter';
 import type {
   AdCampaignItem,
@@ -16,6 +20,7 @@ import type {
   IndustryKey,
   IntegrationPreview,
   LeadItem,
+  LifecycleConfig,
   RoutingConfig,
   SalesPilotStoreState,
   SeoProfile,
@@ -110,6 +115,8 @@ export interface SalesPilotDataAdapter {
   saveBrandKit(tenantId: string, brandKit: BrandKit): SalesPilotStoreState;
   saveSeoProfile(tenantId: string, seoProfile: SeoProfile): SalesPilotStoreState;
   saveBrandLogo(tenantId: string, asset: BrandLogoAsset | null): SalesPilotStoreState;
+  fetchLifecycleConfig(tenantKey: string): LifecycleConfig;
+  saveLifecycleConfig(config: LifecycleConfig): LifecycleConfig;
   addAdCampaign(
     tenantId: string,
     item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
@@ -586,6 +593,14 @@ export class MockAdapter implements SalesPilotDataAdapter {
     };
     this.persist(next);
     return deepClone(next);
+  }
+
+  fetchLifecycleConfig(tenantKey: string): LifecycleConfig {
+    return loadDemoLifecycleConfig(tenantKey);
+  }
+
+  saveLifecycleConfig(config: LifecycleConfig): LifecycleConfig {
+    return saveDemoLifecycleConfig(config);
   }
 
   addAdCampaign(

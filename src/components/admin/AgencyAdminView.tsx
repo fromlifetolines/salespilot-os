@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -21,6 +21,13 @@ import type {
   Tenant,
 } from '../../types/salespilot';
 
+const SalesKitTab = lazy(() =>
+  import('./SalesKitTab').then((m) => ({ default: m.SalesKitTab })),
+);
+const ScreenshotFramerTab = lazy(() =>
+  import('./ScreenshotFramerTab').then((m) => ({ default: m.ScreenshotFramerTab })),
+);
+
 function maskEmailForDemo(email: string): string {
   const trimmed = email.trim();
   const atIdx = trimmed.indexOf('@');
@@ -38,6 +45,7 @@ interface AgencyAdminViewProps {
   adminEmail: string;
   isLiveMode: boolean;
   onSelectTenantAndOpen: (tenantId: string, targetTab?: RouteTabId) => void;
+  onNavigate?: (tab: RouteTabId) => void;
   onCreateTenant: (payload: CreateTenantWizardPayload) => Promise<LiveDispatchResult>;
 }
 
@@ -47,8 +55,10 @@ export function AgencyAdminView({
   adminEmail,
   isLiveMode,
   onSelectTenantAndOpen,
+  onNavigate,
   onCreateTenant,
 }: AgencyAdminViewProps) {
+  const [adminSubTab, setAdminSubTab] = useState<'tenants' | 'saleskit' | 'framer'>('tenants');
   const [companyName, setCompanyName] = useState('');
   const [tenantKey, setTenantKey] = useState('');
   const [industryIdx, setIndustryIdx] = useState(0);
@@ -179,6 +189,59 @@ export function AgencyAdminView({
         </div>
       </div>
 
+      {/* Subtab Navigation: 3 Bottom-Border Tabs (Lazy-loaded internal tools) */}
+      <nav
+        aria-label="代理商管理中心子分頁"
+        className="flex items-center gap-5 overflow-x-auto border-b border-hairline"
+      >
+        {[
+          { id: 'tenants', label: '多租戶管理' },
+          { id: 'saleskit', label: 'Sales Kit 武器庫' },
+          { id: 'framer', label: '真實截圖裝框器' },
+        ].map((tab) => {
+          const active = adminSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setAdminSubTab(tab.id as 'tenants' | 'saleskit' | 'framer')}
+              className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors md:min-h-[38px] ${
+                active
+                  ? 'border-primary text-ink'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {adminSubTab === 'saleskit' ? (
+        <Suspense
+          fallback={
+            <div className="space-y-3" aria-busy="true" aria-label="載入 Sales Kit 武器庫">
+              <div className="h-32 animate-pulse rounded-md border border-hairline bg-surface-2" />
+              <div className="h-64 animate-pulse rounded-md border border-hairline bg-surface-2" />
+            </div>
+          }
+        >
+          <SalesKitTab tenants={tenants} isLiveMode={isLiveMode} onNavigate={onNavigate} />
+        </Suspense>
+      ) : adminSubTab === 'framer' ? (
+        <Suspense
+          fallback={
+            <div className="space-y-3" aria-busy="true" aria-label="載入真實截圖裝框器">
+              <div className="h-16 animate-pulse rounded-md border border-hairline bg-surface-2" />
+              <div className="h-80 animate-pulse rounded-md border border-hairline bg-surface-2" />
+            </div>
+          }
+        >
+          <ScreenshotFramerTab tenants={tenants} />
+        </Suspense>
+      ) : (
+        <>
       {/* Multi-Tenant Client List */}
       <section aria-label="客戶租戶列表與一鍵切換" className="sp-card p-5">
         <div className="flex items-center justify-between border-b border-hairline pb-3">
@@ -419,6 +482,8 @@ export function AgencyAdminView({
           預覽公開官網門面（./lp/）
         </a>
       </div>
+        </>
+      )}
     </div>
   );
 }

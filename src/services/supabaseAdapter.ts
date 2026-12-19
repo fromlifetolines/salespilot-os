@@ -24,6 +24,7 @@ import type {
   GrowthPhase,
   IndustryKey,
   LeadItem,
+  LifecycleConfig,
   RoutingConfig,
   RoutingInterceptTrigger,
   SalesPilotStoreState,
@@ -85,6 +86,32 @@ export interface LiveLeadDealPatch {
   dealClosedAt?: string | null;
   dealUpdatedAt?: string | null;
   snoozeUntil?: string | null;
+}
+
+export interface LiveBrainTextFields {
+  positioning: string;
+  summary: string;
+  tone: string;
+  aiQuotableRange: string;
+}
+
+/**
+ * Pure mapper for LIVE `company_brain` text fields.
+ * Guarantees empty/missing LIVE values return '' and NEVER fall back to DEMO mock clinic strings.
+ */
+export function mapLiveBrainTextFields(rawBrain: JsonRecord | null): LiveBrainTextFields {
+  const positioning = rawBrain ? asString(rawBrain.positioning) : '';
+  const summaryRaw = rawBrain ? asString(rawBrain.summary) : '';
+  const tone = rawBrain ? asString(rawBrain.tone) : '';
+  const aiQuotableRange = rawBrain
+    ? asString(rawBrain.pricing_rules ?? rawBrain.pricingRules)
+    : '';
+  return {
+    positioning,
+    summary: summaryRaw || positioning || '',
+    tone,
+    aiQuotableRange,
+  };
 }
 
 export interface CreateTenantWizardPayload {
@@ -647,31 +674,27 @@ export class SupabaseLiveClient {
             supabaseReady: true,
           },
         },
-        brain: {
-          ...templateBundle.brain,
-          tenantId: tenantKey,
-          coreProducts: [],
-          positioning:
-            (rawBrain && asString(rawBrain.positioning)) || templateBundle.brain.positioning,
-          summary:
-            (rawBrain && asString(rawBrain.summary)) ||
-            (rawBrain && asString(rawBrain.positioning)) ||
-            templateBundle.brain.summary,
-          brandVoice: {
-            ...templateBundle.brain.brandVoice,
-            tone: (rawBrain && asString(rawBrain.tone)) || templateBundle.brain.brandVoice.tone,
-            forbiddenWords: effectiveForbiddenWords,
-          },
-          quoteHandoffRedline: {
-            ...templateBundle.brain.quoteHandoffRedline,
-            aiQuotableRange:
-              (rawBrain &&
-                asString(rawBrain.pricing_rules ?? rawBrain.pricingRules)) ||
-              templateBundle.brain.quoteHandoffRedline.aiQuotableRange,
-          },
-          lastUpdatedAt: formatTs(row.updated_at ?? row.created_at),
-          lastIngestSource: 'Supabase tenants 雲端同步',
-        },
+        brain: (() => {
+          const liveText = mapLiveBrainTextFields(rawBrain);
+          return {
+            ...templateBundle.brain,
+            tenantId: tenantKey,
+            coreProducts: [],
+            positioning: liveText.positioning,
+            summary: liveText.summary,
+            brandVoice: {
+              ...templateBundle.brain.brandVoice,
+              tone: liveText.tone,
+              forbiddenWords: effectiveForbiddenWords,
+            },
+            quoteHandoffRedline: {
+              ...templateBundle.brain.quoteHandoffRedline,
+              aiQuotableRange: liveText.aiQuotableRange,
+            },
+            lastUpdatedAt: formatTs(row.updated_at ?? row.created_at),
+            lastIngestSource: 'Supabase tenants 雲端同步',
+          };
+        })(),
         agents: templateBundle.agents.map((ag) => ({ ...ag, tenantId: tenantKey })),
         leads: mappedLeads,
         approvals: mappedApprovals,
@@ -1646,6 +1669,104 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         error: '無法連線至 Supabase Edge Function，請確認已完成函式部署與網路連線。',
+      };
+    }
+  }
+
+  /**
+   * PostgREST `.maybeSingle()` equivalent (project uses raw fetch REST without `@supabase/supabase-js`).
+   * Queries `limit=1` with default JSON array response so 0 rows safely returns `null` (no HTTP 406 / PGRST116).
+   */
+  async fetchLifecycleConfig(
+    tenantKey: string,
+  ): Promise<{ ok: boolean; config: LifecycleConfig | null; error?: string; httpStatus?: number }> {
+    const endpoint = `${this.config.url}/rest/v1/tenant_lifecycle_configs?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}&select=tenant_key,enabled_sequences,handoff_sla,segment_notes,hygiene_checks,updated_at&limit=1`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: this.headers,
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          config: null,
+          httpStatus: res.status,
+          error: `讀取培育與分眾藍圖失敗（${res.status}：${
+            errText || res.statusText
+          }），若尚未建立資料表，請先至 Supabase SQL Editor 執行 docs/wave3-migration.sql。`,
+        };
+      }
+      const rows = (await res.json().catch(() => [])) as unknown;
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return { ok: true, config: null, httpStatus: res.status };
+      }
+      const r = rows[0] as JsonRecord;
+      const toObj = (val: unknown): Record<string, unknown> =>
+        val && typeof val === 'object' && !Array.isArray(val)
+          ? (val as Record<string, unknown>)
+          : {};
+      return {
+        ok: true,
+        httpStatus: res.status,
+        config: {
+          tenantKey: asString(r.tenant_key) || tenantKey,
+          enabledSequences: toObj(r.enabled_sequences) as Record<string, boolean>,
+          handoffSla: toObj(r.handoff_sla) as LifecycleConfig['handoffSla'],
+          segmentNotes: toObj(r.segment_notes) as Record<string, string>,
+          hygieneChecks: toObj(r.hygiene_checks) as LifecycleConfig['hygieneChecks'],
+          updatedAt: asString(r.updated_at) || undefined,
+        },
+      };
+    } catch {
+      return {
+        ok: false,
+        config: null,
+        error: '讀取培育與分眾藍圖失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
+  async saveLifecycleConfig(config: LifecycleConfig): Promise<LiveDispatchResult> {
+    const endpoint = `${this.config.url}/rest/v1/tenant_lifecycle_configs?on_conflict=tenant_key`;
+    const nowIso = new Date().toISOString();
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          tenant_key: config.tenantKey,
+          enabled_sequences: config.enabledSequences,
+          handoff_sla: config.handoffSla,
+          segment_notes: config.segmentNotes,
+          hygiene_checks: config.hygieneChecks,
+          updated_at: nowIso,
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `儲存培育與分眾藍圖失敗（${res.status}：${
+            errText || res.statusText
+          }），請確認已執行 docs/wave3-migration.sql 且目前帳號具此租戶權限。`,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已將培育與分眾藍圖設定儲存至 Supabase 雲端。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '儲存培育與分眾藍圖失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
       };
     }
   }

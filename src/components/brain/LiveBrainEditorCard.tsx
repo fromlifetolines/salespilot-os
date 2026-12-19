@@ -191,7 +191,8 @@ export function LiveBrainEditorCard({
               disabled={saving}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              className="w-full rounded-sm border border-hairline-strong bg-canvas p-3 text-[13px] leading-relaxed text-ink disabled:opacity-50"
+              placeholder="尚未設定服務介紹與差異化賣點，請輸入公司主力服務與真實優勢。"
+              className="w-full rounded-sm border border-hairline-strong bg-canvas p-3 text-[13px] leading-relaxed text-ink placeholder:text-ink-subtle disabled:opacity-50"
             />
           </div>
 
@@ -208,7 +209,8 @@ export function LiveBrainEditorCard({
               disabled={saving}
               value={pricingRules}
               onChange={(e) => setPricingRules(e.target.value)}
-              className="w-full rounded-sm border border-hairline-strong bg-canvas p-3 text-[13px] leading-relaxed text-ink disabled:opacity-50"
+              placeholder="尚未設定報價原則與轉真人邊界，請至企業大腦補齊。"
+              className="w-full rounded-sm border border-hairline-strong bg-canvas p-3 text-[13px] leading-relaxed text-ink placeholder:text-ink-subtle disabled:opacity-50"
             />
           </div>
         </div>

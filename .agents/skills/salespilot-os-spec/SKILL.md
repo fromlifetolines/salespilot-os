@@ -29,6 +29,12 @@ metadata:
   1. `tenants.brand_kit`、`tenants.seo_profile` 與獨立表 `tenant_brand_assets` 由**網頁端擁有**；Make #1 後續任何 UPSERT **禁止覆蓋**，且 Make #1 查詢 `tenants` 時應只取必要欄位，勿對大欄位做無上限掃描。
   2. **雙極質感契約**：客戶 `brand_kit` 色票與字體僅套用於「對外交付物」（樣張預覽、A4 HTML/PDF 月報），**嚴禁污染後台單色秩序**。
   3. **SEO 與法務誠實契約**：未設定正式自訂 `VITE_SITE_URL`（或仍含 `github.io` / `localhost` / `127.0.0.1`）前，所有 `/lp/` 公開頁一律輸出 `noindex, nofollow`、`robots.txt` 輸出 `Disallow: /`，且不產生含假網址的 `sitemap.xml`；隱私權與服務條款頁保留明確「範本草稿」警示；嚴禁將 `VITE_ADMIN_EMAILS` 寫入任何公開靜態 HTML。
+- **波次 3 培育藍圖、內部武器隔離與截圖零上傳契約**：
+  1. **內部武器隔離契約**：`Sales Kit 武器庫`（含 6 大異議應答卡、One-Pager 與 11 頁提案簡報）、`真實截圖裝框器` 與其操作手冊章節，僅限 `代理商管理中心` 管理員可見，**嚴禁暴露於一般客戶租戶畫面或 DEMO 訪客模式**。
+  2. **截圖隱私零上傳契約**：`真實截圖裝框器` 全程於瀏覽器記憶體與 `<canvas>` 處理並直接下載，嚴禁寫入 Supabase、`localStorage` 或任何外部服務。
+  3. **培育藍圖誠實邊界契約**：尚未接通 Email／LINE 排程寄送前，所有培育序列須明確標註「劇本藍圖與 SOP 規劃（尚未自動寄送）」。
+  4. `public.tenant_lifecycle_configs` 由網頁端擁有；Make #1 後續任何操作**禁止覆蓋或依賴此表**。
+  5. **零醫美 Fallback 契約**：LIVE 模式讀取 `company_brain` 時，若 `pricing_rules`、`positioning`、`summary`、`tone` 為空，資料層一律回傳空字串 `''`，嚴禁套用 DEMO 範例租戶字串；提示語僅限 UI `placeholder` 顯示。
 
 ## 2. 既定技術分工（不可任意推翻）
 - **前端介面（GitHub Pages 靜態 SPA）**：React + TypeScript + Vite + Tailwind CSS v3.4，採 Hash 路由（`#/brain`、`#/command`、`#/ads`、`#/reports`、`#/admin`）。

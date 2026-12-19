@@ -36,9 +36,11 @@ import type {
   ApprovalTask,
   DealStatus,
   LeadItem,
+  LifecycleConfig,
   TenantWorkspaceBundle,
 } from '../../types/salespilot';
 import { formatNtd } from '../../utils/format';
+import { LifecycleBlueprintTab } from './LifecycleBlueprintTab';
 import { MobileLinePreviewDialog } from './MobileLinePreviewDialog';
 
 interface CommandCenterViewProps {
@@ -61,6 +63,10 @@ interface CommandCenterViewProps {
   ) => Promise<LiveDispatchResult> | LiveDispatchResult;
   onUpdateApproval: (approvalId: string, patch: Partial<ApprovalTask>) => void;
   onApproveTaskAsync?: (task: ApprovalTask) => Promise<void> | void;
+  onLoadLifecycleConfig?: (
+    tenantKey: string,
+  ) => Promise<{ ok: boolean; config: LifecycleConfig | null; error?: string }>;
+  onSaveLifecycleConfig?: (config: LifecycleConfig) => Promise<LiveDispatchResult>;
 }
 
 const PIPELINE_STEPS = [
@@ -215,9 +221,12 @@ export function CommandCenterView({
   onUpdateLeadDeal,
   onUpdateApproval,
   onApproveTaskAsync,
+  onLoadLifecycleConfig,
+  onSaveLifecycleConfig,
 }: CommandCenterViewProps) {
   const { isExpertView } = useViewMode();
   const { tenant, brain, leads, approvals } = bundle;
+  const [activeSubTab, setActiveSubTab] = useState<'queue' | 'lifecycle'>('queue');
 
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? '');
   const [selectedApprovalId, setSelectedApprovalId] = useState<string>(
@@ -251,8 +260,9 @@ export function CommandCenterView({
   const [simStepIdx, setSimStepIdx] = useState(-1);
   const simTimersRef = useRef<number[]>([]);
 
-  // Reset selections when switching tenant
+  // Reset selections & subtab when switching tenant or navigating to #/command
   useEffect(() => {
+    setActiveSubTab('queue');
     setSelectedLeadId(leads[0]?.id ?? '');
     setSelectedApprovalId(
       approvals.find((a) => a.status === 'pending')?.id ?? approvals[0]?.id ?? '',
@@ -480,10 +490,20 @@ export function CommandCenterView({
   };
 
   // Keyboard shortcuts: A Approve / E Edit / X Reject / H Handoff
+  // Guarded strictly to Tab A (queue) AND non-editable targets
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (activeSubTab !== 'queue') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target?.isContentEditable)
+      ) {
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey || linePreviewOpen) return;
       if (!activeApproval || activeApproval.status !== 'pending') return;
 
@@ -506,6 +526,7 @@ export function CommandCenterView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeApproval,
+    activeSubTab,
     handleApproveTask,
     handleHandoffTask,
     handleRejectTask,
@@ -664,6 +685,50 @@ export function CommandCenterView({
         </div>
       </div>
 
+      {/* Subtab Bar: Tab A (default) / Tab B (Lifecycle Blueprints) */}
+      <nav
+        aria-label="業務指揮台子分頁"
+        className="no-print flex items-center gap-5 overflow-x-auto border-b border-hairline"
+      >
+        {[
+          { id: 'queue', label: '即時審批作戰台' },
+          { id: 'lifecycle', label: '培育與分眾藍圖' },
+        ].map((tab) => {
+          const active = activeSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setActiveSubTab(tab.id as 'queue' | 'lifecycle')}
+              className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors md:min-h-[38px] ${
+                active
+                  ? 'border-primary text-ink'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {activeSubTab === 'lifecycle' ? (
+        <LifecycleBlueprintTab
+          tenant={tenant}
+          brain={brain}
+          dataMode={dataMode}
+          loadConfig={
+            onLoadLifecycleConfig ??
+            (async () => ({ ok: true, config: null }))
+          }
+          saveConfig={
+            onSaveLifecycleConfig ??
+            (async () => ({ ok: true, message: '已於本機更新培育藍圖。' }))
+          }
+        />
+      ) : (
+        <>
       {/* Collapsed Dev Test Tools Drawer for LIVE mode */}
       {dataMode === 'supabase' && devToolsOpen && (
         <section
@@ -1662,6 +1727,8 @@ export function CommandCenterView({
             </button>
           </div>
         </div>
+      )}
+        </>
       )}
 
       <MobileLinePreviewDialog

@@ -44,6 +44,7 @@ import type {
   GeoPromptScenario,
   GrowthPhase,
   LeadItem,
+  LifecycleConfig,
   RouteTabId,
   RoutingConfig,
   SalesPilotStoreState,
@@ -762,6 +763,35 @@ export function App() {
     return res;
   };
 
+  const handleLoadLifecycleConfig = useCallback(
+    async (
+      tenantKey: string,
+    ): Promise<{ ok: boolean; config: LifecycleConfig | null; error?: string }> => {
+      if (!supabaseClient) {
+        return {
+          ok: true,
+          config: dataAdapter.fetchLifecycleConfig(tenantKey),
+        };
+      }
+      return supabaseClient.fetchLifecycleConfig(tenantKey);
+    },
+    [supabaseClient],
+  );
+
+  const handleSaveLifecycleConfig = useCallback(
+    async (config: LifecycleConfig): Promise<LiveDispatchResult> => {
+      if (!supabaseClient) {
+        dataAdapter.saveLifecycleConfig(config);
+        return {
+          ok: true,
+          message: `已於本機 DEMO 保存「${config.tenantKey}」的培育與分眾藍圖。`,
+        };
+      }
+      return supabaseClient.saveLifecycleConfig(config);
+    },
+    [supabaseClient],
+  );
+
   // Pillar 4: Agency Admin Wizard handler
   const handleCreateTenant = async (
     payload: CreateTenantWizardPayload,
@@ -829,6 +859,8 @@ export function App() {
             onUpdateLeadDeal={handleUpdateLeadDeal}
             onUpdateApproval={handleUpdateApproval}
             onApproveTaskAsync={handleApproveTaskAsync}
+            onLoadLifecycleConfig={handleLoadLifecycleConfig}
+            onSaveLifecycleConfig={handleSaveLifecycleConfig}
           />
         );
       case 'ads':
@@ -866,6 +898,7 @@ export function App() {
             adminEmail={authSession?.email ?? ''}
             isLiveMode={isLiveMode}
             onSelectTenantAndOpen={handleSelectTenant}
+            onNavigate={navigate}
             onCreateTenant={handleCreateTenant}
           />
         ) : null;
@@ -1029,6 +1062,7 @@ export function App() {
 
       <ManualDrawer
         open={manualOpen}
+        isAdmin={isAdmin}
         onClose={() => setManualOpen(false)}
         onNavigate={navigate}
       />

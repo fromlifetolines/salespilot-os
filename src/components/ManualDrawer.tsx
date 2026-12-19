@@ -12,20 +12,27 @@ import { triggerBlobDownload } from '../utils/brainExport';
 import {
   generateManualHtml,
   generateManualMarkdown,
-  MANUAL_PAGES_OVERVIEW,
+  getManualPagesOverview,
   QUICK_START_STEPS,
 } from '../utils/manualContent';
 
 interface ManualDrawerProps {
   open: boolean;
+  isAdmin?: boolean;
   onClose: () => void;
   onNavigate: (tab: RouteTabId) => void;
 }
 
-export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
+export function ManualDrawer({
+  open,
+  isAdmin = false,
+  onClose,
+  onNavigate,
+}: ManualDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const visiblePages = getManualPagesOverview(isAdmin);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -47,7 +54,7 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
   const handleDownloadHtml = () => {
     triggerBlobDownload(
       'SalesPilot-OS-操作手冊與功能介紹.html',
-      generateManualHtml(),
+      generateManualHtml({ isAdmin }),
       'text/html;charset=utf-8',
     );
     setDownloadNotice('已下載 SalesPilot-OS-操作手冊與功能介紹.html（可用瀏覽器開啟並另存 PDF）');
@@ -56,7 +63,7 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
   const handleDownloadMd = () => {
     triggerBlobDownload(
       'SalesPilot-OS-操作手冊與功能介紹.md',
-      generateManualMarkdown(),
+      generateManualMarkdown({ isAdmin }),
       'text/markdown;charset=utf-8',
     );
     setDownloadNotice('已下載 SalesPilot-OS-操作手冊與功能介紹.md');
@@ -193,7 +200,9 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
 
           {/* 4-Pillar + Admin Plain Explanation Table */}
           <section>
-            <h2 className="text-[14px] font-semibold text-ink">三、四大核心支柱與管理專區說明表</h2>
+            <h2 className="text-[14px] font-semibold text-ink">
+              {isAdmin ? '三、四大核心支柱與管理專區說明表' : '三、四大核心功能說明表'}
+            </h2>
             <div className="mt-2 overflow-hidden rounded-md border border-hairline">
               <table className="w-full border-collapse text-left text-[12px]">
                 <thead>
@@ -203,7 +212,7 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {MANUAL_PAGES_OVERVIEW.map((row) => (
+                  {visiblePages.map((row) => (
                     <tr key={row.index} className="align-top">
                       <td className="px-3 py-2.5 font-medium text-ink">
                         <div>
