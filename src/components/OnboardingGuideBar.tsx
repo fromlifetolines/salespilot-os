@@ -28,13 +28,13 @@ export function OnboardingGuideBar({
   return (
     <div
       aria-label="4 步通關引導條"
-      className="no-print border-b border-hairline bg-canvas px-3 py-2 sm:px-4"
+      className="no-print border-b border-hairline bg-surface-1 px-3 py-1 sm:px-4"
     >
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-            <Compass className="h-3.5 w-3.5 text-accent-action" />
-            快速上手路線
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-subtle">
+            <Compass className="h-3 w-3 text-ink-subtle" />
+            快速上手
           </span>
 
           {!collapsed && (
@@ -46,13 +46,13 @@ export function OnboardingGuideBar({
                     <button
                       type="button"
                       onClick={() => onNavigate(step.tab)}
-                      className={`inline-flex h-[28px] items-center gap-1.5 rounded-sm border px-2.5 text-[12px] font-medium transition-transform active:scale-[0.98] ${
+                      className={`inline-flex h-[24px] items-center gap-1 rounded-sm border px-2 text-[11px] font-medium transition-transform active:scale-[0.98] ${
                         isActive
-                          ? 'border-primary bg-primary text-on-primary'
-                          : 'border-hairline bg-surface-1 text-ink hover:border-hairline-strong hover:bg-surface-2'
+                          ? 'border-ink-muted bg-canvas text-ink'
+                          : 'border-transparent bg-transparent text-ink-subtle hover:border-hairline hover:bg-canvas hover:text-ink-muted'
                       }`}
                     >
-                      <span className="mono-metric text-[11px] opacity-80">{step.stepNum}.</span>
+                      <span className="mono-metric text-[10px] opacity-75">{step.stepNum}.</span>
                       <span>{step.label}</span>
                     </button>
                     {idx < GUIDE_STEPS.length - 1 && (
@@ -69,7 +69,7 @@ export function OnboardingGuideBar({
           type="button"
           onClick={onToggleCollapse}
           aria-expanded={!collapsed}
-          className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-xs px-2 text-[11px] font-medium text-ink-muted hover:bg-surface-1 hover:text-ink"
+          className="inline-flex h-[24px] shrink-0 items-center gap-1 rounded-xs px-2 text-[11px] font-medium text-ink-subtle hover:bg-canvas hover:text-ink-muted"
         >
           {collapsed ? (
             <>

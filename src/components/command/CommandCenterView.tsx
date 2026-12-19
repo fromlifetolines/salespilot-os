@@ -70,55 +70,24 @@ const PIPELINE_STEPS = [
   '生成審批卡',
 ] as const;
 
-function CountdownRing({ seconds }: { seconds: number }) {
+function CountdownBadge({ seconds }: { seconds: number }) {
   const clamped = Math.max(0, Math.min(120, seconds));
-  const radius = 14;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - clamped / 120);
   const urgent = clamped <= 30;
   const warning = clamped > 30 && clamped <= 60;
 
-  const strokeColor = urgent
-    ? 'var(--color-semantic-error)'
+  const toneClass = urgent
+    ? 'border-semantic-error-border bg-semantic-error-bg text-semantic-error'
     : warning
-      ? 'var(--color-semantic-warning)'
-      : 'var(--color-semantic-success)';
+      ? 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
+      : 'border-hairline bg-surface-1 text-ink';
 
   return (
-    <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
-      <svg className="h-9 w-9 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
-        <circle
-          cx="18"
-          cy="18"
-          r={radius}
-          fill="none"
-          stroke="var(--color-hairline)"
-          strokeWidth="2.5"
-        />
-        <circle
-          cx="18"
-          cy="18"
-          r={radius}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="2.5"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          strokeLinecap="round"
-        />
-      </svg>
-      <span
-        className={`mono-metric absolute text-[10px] font-semibold ${
-          urgent
-            ? 'text-semantic-error'
-            : warning
-              ? 'text-semantic-warning'
-              : 'text-ink'
-        }`}
-      >
-        {clamped}s
-      </span>
-    </div>
+    <span
+      className={`mono-metric inline-flex shrink-0 items-center justify-center rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-tight ${toneClass}`}
+      aria-label={`剩餘 ${clamped} 秒`}
+    >
+      {clamped}s
+    </span>
   );
 }
 
@@ -270,6 +239,7 @@ export function CommandCenterView({
     text: string;
   } | null>(null);
   const [snoozingLeadId, setSnoozingLeadId] = useState<string | null>(null);
+  const [devToolsOpen, setDevToolsOpen] = useState(false);
 
   // Live 1-second visual countdown map for incoming leads
   const [countdownMap, setCountdownMap] = useState<Record<string, number>>({});
@@ -646,31 +616,85 @@ export function CommandCenterView({
             老闆手機 LINE 核准預覽
           </button>
 
-          <button
-            type="button"
-            disabled={simRunning || killSwitchActive}
-            onClick={handleRunSimulateLead}
-            className="sp-btn-primary min-h-[44px] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
-          >
-            {simRunning ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                進線處理中...
-              </>
-            ) : killSwitchActive ? (
-              <>
-                <Lock className="h-3.5 w-3.5" />
-                模擬新潛客進線（已煞車）
-              </>
-            ) : (
-              <>
-                <Plus className="h-3.5 w-3.5" />
-                模擬新潛客進線
-              </>
-            )}
-          </button>
+          {dataMode !== 'supabase' ? (
+            <button
+              type="button"
+              disabled={simRunning || killSwitchActive}
+              onClick={handleRunSimulateLead}
+              className="sp-btn-primary min-h-[44px] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+            >
+              {simRunning ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  進線處理中...
+                </>
+              ) : killSwitchActive ? (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  模擬新潛客進線（已煞車）
+                </>
+              ) : (
+                <>
+                  <Plus className="h-3.5 w-3.5" />
+                  模擬新潛客進線
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setDevToolsOpen((prev) => !prev)}
+              aria-expanded={devToolsOpen}
+              className="sp-btn-secondary min-h-[44px] text-[12px] text-ink-subtle md:min-h-[36px]"
+            >
+              開發測試工具
+              {devToolsOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Collapsed Dev Test Tools Drawer for LIVE mode */}
+      {dataMode === 'supabase' && devToolsOpen && (
+        <section
+          aria-label="開發測試工具"
+          className="no-print flex flex-wrap items-center justify-between gap-3 rounded-sm border border-dashed border-hairline-strong bg-surface-1 px-4 py-3 text-[12px]"
+        >
+          <span className="text-ink-muted">
+            LIVE 正式營運預設隱藏模擬按鈕；以下僅供開發驗證，不會呼叫 Make #2 或扣款。
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={simRunning || killSwitchActive}
+              onClick={handleRunSimulateLead}
+              className="sp-btn-secondary min-h-[44px] text-[12px] md:h-[32px] md:min-h-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {simRunning ? '進線處理中...' : '模擬新潛客進線'}
+            </button>
+            {activeLead && activeLead.identityStitchStatus !== 'matched_line_email' && (
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateLead(activeLead.id, {
+                    identityStitchStatus: 'matched_line_email',
+                    lineUserId: activeLead.lineUserId ?? 'U77c3a190e4b208f12c9',
+                    email: activeLead.email ?? 'verified.lead@example.tw',
+                  })
+                }
+                className="sp-btn-secondary min-h-[44px] text-[12px] md:h-[32px] md:min-h-0"
+              >
+                模擬完成 LINE＋Email 雙軌歸戶
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* 5-Step Live Incoming Pipeline Strip */}
       {(simRunning || simStepIdx >= 0) && (
@@ -850,17 +874,14 @@ export function CommandCenterView({
                         : 'border-hairline bg-canvas hover:bg-surface-1/70'
                     }`}
                   >
-                    <CountdownRing seconds={liveSec} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-[13px] font-semibold text-ink">
                           {lead.name}
                         </span>
-                        <span className="mono-metric shrink-0 text-[11px] font-semibold text-ink-muted">
-                          {intent.score}分
-                        </span>
+                        <CountdownBadge seconds={liveSec} />
                       </div>
-                      <p className="mt-0.5 line-clamp-1 text-[12px] text-ink-muted">
+                      <p className="mt-1 line-clamp-1 text-[12px] text-ink-muted">
                         {lead.contextLabel}
                       </p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -984,18 +1005,20 @@ export function CommandCenterView({
               <p className="mt-2.5 text-[15px] font-semibold text-ink">
                 本週業務草稿已全數處理完畢
               </p>
-              <p className="mt-1 text-[12px] text-ink-muted">
-                目前無待審批項目。您可以模擬一筆新客戶進線，或切換至「全部」檢視歷史審批紀錄。
+              <p className="mx-auto mt-1.5 max-w-[340px] text-[12px] leading-relaxed text-ink-muted">
+                目前無待審批草稿，可切換「全部」查看歷史紀錄。
               </p>
-              <button
-                type="button"
-                disabled={simRunning || killSwitchActive}
-                onClick={handleRunSimulateLead}
-                className="sp-btn-primary mt-4 min-h-[44px] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                模擬一筆新進線
-              </button>
+              {dataMode !== 'supabase' && (
+                <button
+                  type="button"
+                  disabled={simRunning || killSwitchActive}
+                  onClick={handleRunSimulateLead}
+                  className="sp-btn-primary mt-4 min-h-[44px] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  模擬一筆新進線
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-3 space-y-3">
@@ -1332,9 +1355,15 @@ export function CommandCenterView({
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[15px] font-semibold text-ink">{activeLead.name}</h3>
-                  <span className="mono-metric rounded-xs border border-hairline bg-surface-1 px-2 py-0.5 text-[11px] font-semibold text-ink">
-                    預估 {formatNtd(activeLead.estimatedDealNtd)}
-                  </span>
+                  {activeLead.estimatedDealNtd > 0 ? (
+                    <span className="mono-metric shrink-0 rounded-xs border border-hairline bg-surface-1 px-2 py-0.5 text-[11px] font-semibold text-ink">
+                      預估 {formatNtd(activeLead.estimatedDealNtd)}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-xs border border-hairline bg-surface-1 px-2 py-0.5 text-[11px] font-medium text-ink-subtle">
+                      待評估（未設客單價）
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-[12px] text-ink-muted">{activeLead.inquirySummary}</p>
               </div>
@@ -1438,14 +1467,15 @@ export function CommandCenterView({
               </div>
 
               {/* Identity Stitching */}
-              <div className="rounded-md border border-hairline bg-surface-1 p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-                    <Link2 className="h-3.5 w-3.5 text-accent-action" />
+              <div className="border-t border-hairline pt-4">
+              <div className="rounded-md border border-hairline bg-surface-1 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-semibold text-ink">
+                    <Link2 className="h-3.5 w-3.5 shrink-0 text-accent-action" />
                     LINE + Email 雙軌歸戶
                   </span>
                   <span
-                    className={`sp-badge border text-[11px] ${
+                    className={`sp-badge shrink-0 border text-[11px] ${
                       activeLead.identityStitchStatus === 'matched_line_email'
                         ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
                         : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
@@ -1458,42 +1488,44 @@ export function CommandCenterView({
                 </div>
 
                 <div className="space-y-1.5 text-[12px]">
-                  <div className="flex items-center justify-between gap-2 rounded-xs bg-canvas px-2 py-1.5">
-                    <span className="inline-flex items-center gap-1 text-ink-muted">
-                      <MessageSquare className="h-3 w-3" />
+                  <div className="flex items-center justify-between gap-3 rounded-xs bg-canvas px-2.5 py-1.5">
+                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ink-muted">
+                      <MessageSquare className="h-3 w-3 shrink-0" />
                       LINE User ID
                     </span>
-                    <span className="mono-metric truncate text-[11px] text-ink">
+                    <span className="mono-metric min-w-0 truncate text-[11px] text-ink" title={activeLead.lineUserId ?? undefined}>
                       {activeLead.lineUserId ?? '尚未綁定'}
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-xs bg-canvas px-2 py-1.5">
-                    <span className="inline-flex items-center gap-1 text-ink-muted">
-                      <Mail className="h-3 w-3" />
+                  <div className="flex items-center justify-between gap-3 rounded-xs bg-canvas px-2.5 py-1.5">
+                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ink-muted">
+                      <Mail className="h-3 w-3 shrink-0" />
                       Email
                     </span>
-                    <span className="mono-metric truncate text-[11px] text-ink">
+                    <span className="mono-metric min-w-0 truncate text-[11px] text-ink" title={activeLead.email ?? undefined}>
                       {activeLead.email ?? '尚未填寫'}
                     </span>
                   </div>
                 </div>
 
-                {activeLead.identityStitchStatus !== 'matched_line_email' && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateLead(activeLead.id, {
-                        identityStitchStatus: 'matched_line_email',
-                        lineUserId: activeLead.lineUserId ?? 'U77c3a190e4b208f12c9',
-                        email: activeLead.email ?? 'verified.lead@example.tw',
-                      })
-                    }
-                    className="h-[30px] w-full rounded-sm border border-hairline bg-canvas text-[12px] font-medium text-accent-action hover:bg-surface-2"
-                  >
-                    模擬完成 LINE＋Email 雙軌歸戶
-                  </button>
-                )}
+                {dataMode !== 'supabase' &&
+                  activeLead.identityStitchStatus !== 'matched_line_email' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLead(activeLead.id, {
+                          identityStitchStatus: 'matched_line_email',
+                          lineUserId: activeLead.lineUserId ?? 'U77c3a190e4b208f12c9',
+                          email: activeLead.email ?? 'verified.lead@example.tw',
+                        })
+                      }
+                      className="min-h-[44px] w-full rounded-sm border border-hairline bg-canvas text-[12px] font-medium text-accent-action hover:bg-surface-2 md:h-[32px] md:min-h-0"
+                    >
+                      模擬完成 LINE＋Email 雙軌歸戶
+                    </button>
+                  )}
+              </div>
               </div>
 
               {/* Behavioral Psychology Strategy */}

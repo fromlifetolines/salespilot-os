@@ -535,7 +535,7 @@ export class SupabaseLiveClient {
               behavioralStrategy: 'Make #1 自動萃取並由 Gemini 產生初稿，等待人工批准送出。',
               pdpaArticle8ConsentAt: a.createdAt,
               stage: a.status === 'approved' ? 'qualified' : 'new',
-              estimatedDealNtd: 38000,
+              estimatedDealNtd: unitEconomics.avgOrderValue > 0 ? unitEconomics.avgOrderValue : 0,
               inquirySummary: a.customerMessage ?? a.content,
               createdAt: a.createdAt,
             }));
@@ -576,6 +576,7 @@ export class SupabaseLiveClient {
         brain: {
           ...templateBundle.brain,
           tenantId: tenantKey,
+          coreProducts: [],
           positioning:
             (rawBrain && asString(rawBrain.positioning)) || templateBundle.brain.positioning,
           summary:

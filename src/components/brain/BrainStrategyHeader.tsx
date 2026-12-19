@@ -28,8 +28,8 @@ const PHASE_DEFINITIONS: readonly PhaseDefinition[] = [
     phase: 1,
     code: 'PHASE 1',
     title: '生存收單',
-    summary: '2 分鐘必回＋LINE 0 元接待',
-    modules: ['A01 進線初篩', 'A02 LINE 0 元回覆', 'A05 台灣禁語硬攔截'],
+    summary: '2 分鐘必回＋LINE 接待（0 元分流待接通 v2）',
+    modules: ['A01 進線初篩', 'A02 LINE 回覆（待接通 v2）', 'A05 台灣禁語硬攔截'],
   },
   {
     phase: 2,
@@ -77,6 +77,7 @@ export function BrainStrategyHeader({
 
   const activePhaseDef =
     PHASE_DEFINITIONS.find((item) => item.phase === tenant.phase) ?? PHASE_DEFINITIONS[0];
+  const avgOrderValueUnset = (tenant.unitEconomics?.avgOrderValue ?? 0) <= 0;
 
   return (
     <section aria-label="企業大腦戰略狀態列" className="space-y-4">
@@ -118,19 +119,26 @@ export function BrainStrategyHeader({
 
           {/* Brain Readiness Progress Box */}
           <div className="w-full shrink-0 rounded-md border border-hairline bg-surface-1 p-4 lg:w-[360px]">
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-[12px] font-semibold text-ink">大腦知識完整度</span>
-              <span
-                className={`mono-metric text-[22px] font-semibold leading-none ${
-                  isLow
-                    ? 'text-semantic-warning'
-                    : isHigh
-                      ? 'text-semantic-success'
-                      : 'text-accent-action'
-                }`}
-              >
-                {score}%
-              </span>
+              <div className="flex flex-wrap items-baseline justify-end gap-2">
+                {avgOrderValueUnset && (
+                  <span className="text-[11px] font-medium text-ink-subtle">
+                    建議補齊單位經濟參數
+                  </span>
+                )}
+                <span
+                  className={`mono-metric text-[22px] font-semibold leading-none ${
+                    isLow
+                      ? 'text-semantic-warning'
+                      : isHigh
+                        ? 'text-semantic-success'
+                        : 'text-accent-action'
+                  }`}
+                >
+                  {score}%
+                </span>
+              </div>
             </div>
 
             <div

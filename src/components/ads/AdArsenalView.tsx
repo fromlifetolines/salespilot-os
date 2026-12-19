@@ -4,7 +4,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Megaphone,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -53,9 +52,7 @@ export function AdArsenalView({
 
   const [platform, setPlatform] = useState<AdPlatform>('meta_fb_ig');
   const [goal, setGoal] = useState<AdGoal>('lead_inquiry');
-  const [offerLine, setOfferLine] = useState<string>(
-    brain.coreProducts[0]?.name ?? brain.positioning,
-  );
+  const [offerLine, setOfferLine] = useState<string>('');
 
   const [generating, setGenerating] = useState(false);
   const [engineMode, setEngineMode] = useState<
@@ -297,8 +294,8 @@ export function AdArsenalView({
                 required
                 value={offerLine}
                 onChange={(e) => setOfferLine(e.target.value)}
-                placeholder="例如：30 坪老屋水電健檢＋透明報價單，預約初談免費領預算拆解表"
-                className="w-full rounded-sm border border-hairline-strong bg-canvas p-3 text-[13px] leading-relaxed text-ink"
+                placeholder="例如：月底前預約免費諮詢，提供專屬方案評估"
+                className="w-full rounded-sm border border-hairline-strong bg-canvas p-3 text-[16px] leading-relaxed text-ink md:text-[13px]"
               />
             </div>
 
@@ -352,14 +349,64 @@ export function AdArsenalView({
           )}
 
           {variants.length === 0 ? (
-            <div className="sp-card p-8 text-center">
-              <Megaphone className="mx-auto h-7 w-7 text-ink-subtle" />
-              <h2 className="mt-3 text-[15px] font-semibold text-ink">
-                尚未產出廣告切角草稿
-              </h2>
-              <p className="mt-1 text-[13px] text-ink-muted">
-                請於左側確認平台、行銷目標與 1 句主打內容，點擊「產出 3 組高差異化廣告切角」即可一次生成痛點直擊、反常識破框與情境見證 3 張擬真預覽卡。
-              </p>
+            <div className="sp-card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-ink">
+                    等待產出 3 組差異化切角
+                  </h2>
+                  <p className="mt-0.5 text-[12px] text-ink-muted">
+                    左側輸入 1 句推廣主打並點擊生成後，此區將產出 3 張可複製、可驗合規的廣告預覽卡。
+                  </p>
+                </div>
+                <span className="sp-watermark">ANDROMEDA 3-ANGLE</span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+                {[
+                  {
+                    code: 'ANGLE A',
+                    title: '切角 A · 痛點直擊',
+                    desc: '直接點出客戶目前最常卡關的問題，搭配具體改善方向。',
+                    sample: '標題／痛點開場／單一行動呼籲',
+                  },
+                  {
+                    code: 'ANGLE B',
+                    title: '切角 B · 反常識破框',
+                    desc: '拆解常見誤區或低效做法，建立專業對比吸引點擊。',
+                    sample: '反問標題／誤區對比／差異說明',
+                  },
+                  {
+                    code: 'ANGLE C',
+                    title: '切角 C · 情境見證',
+                    desc: '用真實交付場景與流程透明度降低陌生客防備心。',
+                    sample: '情境描述／關鍵步驟／風險承諾',
+                  },
+                ].map((slot) => (
+                  <div
+                    key={slot.code}
+                    className="flex min-h-[240px] flex-col justify-between rounded-sm border border-dashed border-hairline-strong bg-surface-1 p-4"
+                  >
+                    <div>
+                      <span className="sp-watermark">{slot.code}</span>
+                      <h3 className="mt-2 text-[14px] font-semibold text-ink">
+                        {slot.title}
+                      </h3>
+                      <p className="mt-1.5 text-[12px] leading-relaxed text-ink-muted">
+                        {slot.desc}
+                      </p>
+                      <div className="mt-4 space-y-2" aria-hidden="true">
+                        <div className="h-3 w-4/5 rounded-xs bg-hairline/70" />
+                        <div className="h-2.5 w-full rounded-xs bg-hairline/50" />
+                        <div className="h-2.5 w-2/3 rounded-xs bg-hairline/50" />
+                      </div>
+                    </div>
+                    <div className="mt-4 border-t border-dashed border-hairline pt-2.5 text-[11px] text-ink-subtle">
+                      {slot.sample}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="space-y-4">

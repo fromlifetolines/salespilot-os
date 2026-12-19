@@ -460,10 +460,10 @@ export function RealReportView({
               <div className="text-[12px] font-medium text-ink-muted">
                 左軌｜廣告平台回報帳（CSV 快照）
               </div>
-              <div className="mono-metric mt-2 text-[28px] font-semibold leading-none text-ink">
+              <div className="mono-metric mt-2 min-h-[30px] text-[26px] font-semibold leading-tight text-ink">
                 {activeSnapshot
                   ? `${activeSnapshot.currency} ${nf.format(Math.round(platformValue))}`
-                  : '尚未匯入'}
+                  : <span className="text-ink-subtle">尚未匯入</span>}
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3 border-t border-hairline pt-3 text-[12px]">
                 <div>
@@ -505,8 +505,12 @@ export function RealReportView({
                 ? `${dualTrackDelta >= 0 ? '+' : ''}${nf.format(Math.round(dualTrackDelta))}`
                 : '—'}
             </div>
-            <div className="mt-1.5 text-[11px] leading-snug text-ink-muted">
-              平台歸因與實收口徑不同，禁止直接相加為雙倍營收
+            <div className="mt-1.5 text-[11px] leading-snug text-ink-subtle">
+              {activeSnapshot
+                ? realStats.crmWonRevenue > 0
+                  ? `落差 ${Math.round((Math.abs(dualTrackDelta) / realStats.crmWonRevenue) * 100)}%（相對實收）`
+                  : 'CRM 尚未有實收成交可比對'
+                : '需先匯入報表後才能比對落差'}
             </div>
           </div>
 
@@ -516,7 +520,11 @@ export function RealReportView({
               <div className="text-[12px] font-medium text-ink-muted">
                 右軌｜CRM 真實入帳（leads: won）
               </div>
-              <div className="mono-metric mt-2 text-[28px] font-semibold leading-none text-semantic-success">
+              <div
+                className={`mono-metric mt-2 min-h-[30px] text-[26px] font-semibold leading-tight ${
+                  realStats.crmWonRevenue > 0 ? 'text-semantic-success' : 'text-ink'
+                }`}
+              >
                 {currency} {nf.format(Math.round(realStats.crmWonRevenue))}
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3 border-t border-hairline pt-3 text-[12px]">
