@@ -13,6 +13,11 @@ import {
 import { useViewMode } from '../../contexts/ViewModeContext';
 import { getIndustryTemplate } from '../../data/industryTemplates';
 import {
+  buildCopyableVoicePrompt,
+  detectAvoidedTerms,
+  normalizeBrandKit,
+} from '../../services/brandKit';
+import {
   AD_GOAL_LABELS,
   AD_PLATFORM_META,
   generateAdVariants,
@@ -53,6 +58,23 @@ export function AdArsenalView({
   const savedCampaigns = bundle.adCampaigns ?? [];
   const hasEdgeInvoker = Boolean(isLiveMode && onInvokeEdgeFunction);
   const industryTemplate = getIndustryTemplate(tenant.industryKey);
+  const brandKit = normalizeBrandKit(tenant.brandKit);
+  const [copiedVoicePrompt, setCopiedVoicePrompt] = useState(false);
+
+  const handleCopyVoicePrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        buildCopyableVoicePrompt(tenant.name, brandKit),
+      );
+      setCopiedVoicePrompt(true);
+      window.setTimeout(() => setCopiedVoicePrompt(false), 1800);
+    } catch {
+      setActionNotice({
+        ok: false,
+        message: '複製語氣指令失敗，瀏覽器未授權剪貼簿權限，請改至「0. 企業大腦」手動複製。',
+      });
+    }
+  };
 
   const [platform, setPlatform] = useState<AdPlatform>('meta_fb_ig');
   const [goal, setGoal] = useState<AdGoal>('lead_inquiry');
@@ -205,21 +227,43 @@ export function AdArsenalView({
           </p>
         </div>
 
-        {isExpertView && (
-          <span
-            className={`sp-badge border mono-metric ${
-              engineMode === 'supabase_gemini'
-                ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
-                : 'border-hairline bg-surface-1 text-ink-muted'
-            }`}
-          >
-            {engineMode === 'supabase_gemini'
-              ? 'Supabase Edge · Gemini 3.5'
-              : engineMode === 'make_gemini'
-                ? 'Make #3 · Gemini 備援'
-                : '快速結構模式（無私鑰直連）'}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="sp-badge border border-hairline bg-surface-1 text-ink-muted">
+            已套用品牌語氣
           </span>
-        )}
+          <button
+            type="button"
+            onClick={() => void handleCopyVoicePrompt()}
+            className="sp-btn-secondary min-h-[38px] px-3 text-[12px] md:min-h-[32px]"
+          >
+            {copiedVoicePrompt ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-semantic-success" />
+                已複製語氣指令
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                複製語氣指令
+              </>
+            )}
+          </button>
+          {isExpertView && (
+            <span
+              className={`sp-badge border mono-metric ${
+                engineMode === 'supabase_gemini'
+                  ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                  : 'border-hairline bg-surface-1 text-ink-muted'
+              }`}
+            >
+              {engineMode === 'supabase_gemini'
+                ? 'Supabase Edge · Gemini 3.5'
+                : engineMode === 'make_gemini'
+                  ? 'Make #3 · Gemini 備援'
+                  : '快速結構模式（無私鑰直連）'}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Left Config + Right 3-Angle Output Split */}
@@ -446,6 +490,10 @@ export function AdArsenalView({
                   brain.brandVoice.forbiddenWords,
                 );
                 const hasRisk = scan.flaggedTerms.length > 0;
+                const avoidedHits = detectAvoidedTerms(
+                  combinedText,
+                  brandKit.avoidedTerms,
+                );
                 const headlineOver = variant.headline.length > platformMeta.headlineMaxChars;
                 const bodyOver = variant.body.length > platformMeta.bodyMaxChars;
 
@@ -517,7 +565,13 @@ export function AdArsenalView({
                     </div>
 
                     {/* Live Forbidden-Word Compliance Banner */}
-                    <div className="mt-3">
+                    <div className="mt-3 space-y-2">
+                      {avoidedHits.length > 0 && (
+                        <div className="rounded-sm border border-semantic-warning/40 bg-semantic-warning-bg px-3 py-2 text-[12px] text-semantic-warning">
+                          <strong>校對紅筆提示：</strong>偵測到品牌設定的避免用詞「
+                          {avoidedHits.join('、')}」，建議手動調整語氣後再發布。
+                        </div>
+                      )}
                       {hasRisk ? (
                         <div className="rounded-sm border border-semantic-error-border bg-semantic-error-bg p-3 text-[12px] text-semantic-error">
                           <div className="flex flex-wrap items-center justify-between gap-2">

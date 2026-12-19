@@ -1,9 +1,15 @@
-import type { AdPerformanceSnapshot } from '../types/salespilot';
+import type { AdPerformanceSnapshot, BrandKit } from '../types/salespilot';
 import {
   computeUnitEconomics,
   escapeHtml,
   type CampaignDiagnosis,
 } from './adDiagnostics';
+import {
+  evaluateBrandKitWcag,
+  FONT_ALLOWLIST,
+  normalizeBrandKit,
+  sanitizeLogoDataUrl,
+} from './brandKit';
 import {
   getStatusDotColor,
   getStatusLabelZh,
@@ -133,6 +139,8 @@ export interface MonthlyReportExportPayload {
   googleAdsSummary?: AuditScoreSummary;
   metaAdsSummary?: AuditScoreSummary;
   auditEvidenceHighlights?: Array<{ label: string; status: string; evidenceNote: string }>;
+  brandKit?: BrandKit | null;
+  brandLogoDataUrl?: string | null;
 }
 
 /**
@@ -303,6 +311,15 @@ export function generateMonthlyRenewalReportHtml(
         </tbody></table>`
       : '';
 
+  const safeKit = normalizeBrandKit(data.brandKit);
+  const wcag = evaluateBrandKitWcag(safeKit.primaryHex, safeKit.accentHex);
+  const headingMeta = FONT_ALLOWLIST[safeKit.headingFontKey];
+  const bodyMeta = FONT_ALLOWLIST[safeKit.bodyFontKey];
+  const safeLogoUrl = sanitizeLogoDataUrl(data.brandLogoDataUrl);
+  const logoHtml = safeLogoUrl
+    ? `<img src="${escapeHtml(safeLogoUrl)}" alt="${safeTenantName} Logo" style="max-height:36px;max-width:140px;width:auto;height:auto;object-fit:contain;margin-bottom:6px;display:block" />`
+    : '';
+
   return `<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -310,14 +327,14 @@ export function generateMonthlyRenewalReportHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SalesPilot OS｜${safeTenantName} 月度營運戰報</title>
   <style>
-    :root { --ink:#09090b; --muted:#52525b; --subtle:#71717a; --line:#e4e4e7; --surface:#fafafa; }
+    :root { --ink:${wcag.safeTextHex}; --brand:${wcag.primaryHex}; --brand-btn-ink:${wcag.buttonTextHex}; --divider:${wcag.safePrintDividerHex}; --paper:${headingMeta.paperBg}; --muted:#52525b; --subtle:#71717a; --line:#e4e4e7; --surface:#fafafa; }
     * { box-sizing:border-box; }
-    body { margin:0; padding:28px 16px; background:var(--surface); color:var(--ink); font-family:Inter,"Noto Sans TC",system-ui,sans-serif; font-size:12.5px; line-height:1.5; }
-    .sheet { max-width:820px; margin:0 auto; background:#fff; border:1px solid var(--line); border-radius:2px; padding:34px 40px; }
+    body { margin:0; padding:28px 16px; background:var(--surface); color:var(--ink); font-family:${bodyMeta.cssFamily}; font-size:12.5px; line-height:1.5; }
+    .sheet { max-width:820px; margin:0 auto; background:var(--paper); border:1px solid var(--line); border-radius:${headingMeta.radiusPx}px; padding:34px 40px; }
     .kicker { font-family:"JetBrains Mono",ui-monospace,monospace; font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--subtle); }
-    header { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1px solid var(--ink); padding-bottom:14px; margin-bottom:20px; gap:16px; }
-    h1 { margin:4px 0 0; font-size:21px; font-weight:600; letter-spacing:-0.025em; }
-    h2 { margin:20px 0 8px; font-size:12px; font-weight:600; letter-spacing:0.02em; text-transform:uppercase; border-bottom:1px solid var(--line); padding-bottom:4px; color:var(--ink); }
+    header { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1.5px solid var(--divider); padding-bottom:14px; margin-bottom:20px; gap:16px; }
+    h1 { margin:4px 0 0; font-family:${headingMeta.cssFamily}; font-size:21px; font-weight:600; letter-spacing:-0.025em; color:var(--ink); }
+    h2 { margin:20px 0 8px; font-family:${headingMeta.cssFamily}; font-size:12px; font-weight:600; letter-spacing:0.02em; text-transform:uppercase; border-bottom:1px solid var(--line); padding-bottom:4px; color:var(--ink); }
     .meta-right { text-align:right; font-size:11px; color:var(--muted); }
     .mono { font-family:"JetBrains Mono",ui-monospace,monospace; font-variant-numeric:tabular-nums; }
     .num { text-align:right; }
@@ -344,11 +361,11 @@ export function generateMonthlyRenewalReportHtml(
     .rm-title { font-size:11px; font-weight:600; margin-bottom:4px; }
     .rm-box ul { margin:0; padding-left:16px; color:var(--muted); font-size:11px; }
     footer { margin-top:22px; border-top:1px solid var(--line); padding-top:10px; font-size:10px; color:var(--subtle); display:flex; justify-content:space-between; gap:16px; }
-    .print-btn { height:34px; padding:0 12px; border:1px solid var(--ink); border-radius:2px; background:var(--ink); color:#fff; cursor:pointer; font-size:12px; }
+    .print-btn { height:34px; padding:0 12px; border:1px solid var(--brand); border-radius:2px; background:var(--brand); color:var(--brand-btn-ink); cursor:pointer; font-size:12px; }
     @media print {
       @page { size:A4 portrait; margin:12mm; }
       body { background:#fff; padding:0; }
-      .sheet { border:0; padding:0; max-width:none; }
+      .sheet { border:0; padding:0; max-width:none; background:#fff; }
       .print-btn { display:none; }
     }
   </style>
@@ -357,6 +374,7 @@ export function generateMonthlyRenewalReportHtml(
   <main class="sheet">
     <header>
       <div>
+        ${logoHtml}
         <div class="kicker">SalesPilot OS · Executive Performance Brief</div>
         <h1>${safeTenantName}｜月度雙軌營運戰報</h1>
         <div class="watermark">TENANT: ${safeTenantKey} · ${safeIndustry} · MODE: ${

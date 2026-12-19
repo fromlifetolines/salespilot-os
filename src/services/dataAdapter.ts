@@ -8,6 +8,8 @@ import type {
   ApprovalTask,
   AuditChecksMap,
   AuditSnapshot,
+  BrandKit,
+  BrandLogoAsset,
   CompanyBrain,
   ComplianceLevel,
   GrowthPhase,
@@ -16,6 +18,7 @@ import type {
   LeadItem,
   RoutingConfig,
   SalesPilotStoreState,
+  SeoProfile,
   Tenant,
   TenantWorkspaceBundle,
   UnitEconomics,
@@ -104,6 +107,9 @@ export interface SalesPilotDataAdapter {
       suggestedSalesCycleDays: number;
     },
   ): SalesPilotStoreState;
+  saveBrandKit(tenantId: string, brandKit: BrandKit): SalesPilotStoreState;
+  saveSeoProfile(tenantId: string, seoProfile: SeoProfile): SalesPilotStoreState;
+  saveBrandLogo(tenantId: string, asset: BrandLogoAsset | null): SalesPilotStoreState;
   addAdCampaign(
     tenantId: string,
     item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
@@ -794,6 +800,66 @@ export class MockAdapter implements SalesPilotDataAdapter {
               ...target.brain.brandVoice,
               forbiddenWords: mergedForbidden,
             },
+          },
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  saveBrandKit(tenantId: string, brandKit: BrandKit): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          tenant: {
+            ...target.tenant,
+            brandKit: deepClone(brandKit),
+          },
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  saveSeoProfile(tenantId: string, seoProfile: SeoProfile): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          tenant: {
+            ...target.tenant,
+            seoProfile: deepClone(seoProfile),
+          },
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  saveBrandLogo(tenantId: string, asset: BrandLogoAsset | null): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          tenant: {
+            ...target.tenant,
+            brandLogo: asset ? deepClone(asset) : null,
           },
         },
       },

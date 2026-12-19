@@ -1,6 +1,7 @@
 import { getIndustryTemplate } from '../data/industryTemplates';
 import { createInitialMockState } from '../data/mockTenants';
 import { DEFAULT_UNIT_ECONOMICS } from './adDiagnostics';
+import { normalizeBrandKit, sanitizeLogoDataUrl } from './brandKit';
 import { scanComplianceAndTone } from './complianceEngine';
 import type {
   AdAngleType,
@@ -15,6 +16,8 @@ import type {
   AuditChecksMap,
   AuditSnapshot,
   AuditType,
+  BrandKit,
+  BrandLogoAsset,
   BusinessType,
   ComplianceLevel,
   DealStatus,
@@ -24,6 +27,7 @@ import type {
   RoutingConfig,
   RoutingInterceptTrigger,
   SalesPilotStoreState,
+  SeoProfile,
   TenantWorkspaceBundle,
   UnitEconomics,
 } from '../types/salespilot';
@@ -592,6 +596,22 @@ export class SupabaseLiveClient {
           };
         });
 
+      const rawBrandKit =
+        row.brand_kit && typeof row.brand_kit === 'object'
+          ? normalizeBrandKit(row.brand_kit as Partial<BrandKit>)
+          : normalizeBrandKit(null);
+      const rawSeoProfile =
+        row.seo_profile && typeof row.seo_profile === 'object'
+          ? (row.seo_profile as Partial<SeoProfile>)
+          : null;
+      const seoProfile: SeoProfile = {
+        brandName: asString(rawSeoProfile?.brandName) || tenantName,
+        canonicalBaseUrl: asString(rawSeoProfile?.canonicalBaseUrl),
+        publicContactEmail: asString(rawSeoProfile?.publicContactEmail),
+        socialProfiles: asStringArray(rawSeoProfile?.socialProfiles),
+        lastAuditSummary: asString(rawSeoProfile?.lastAuditSummary),
+      };
+
       bundles[tenantKey] = {
         ...templateBundle,
         tenant: {
@@ -616,6 +636,8 @@ export class SupabaseLiveClient {
           routingConfig,
           unitEconomics,
           auditChecks: rawAuditChecks,
+          brandKit: rawBrandKit,
+          seoProfile,
           avgOrderValueNtd: unitEconomics.avgOrderValue,
           integrations: {
             ...templateBundle.tenant.integrations,
@@ -1241,6 +1263,187 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         message: '套用產業模板失敗，無法連線至 Supabase，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async saveBrandKit(
+    tenantKey: string,
+    brandKit: BrandKit,
+  ): Promise<LiveDispatchResult> {
+    const safeKit = normalizeBrandKit(brandKit);
+    const url = `${this.config.url}/rest/v1/tenants?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}`;
+    try {
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({ brand_kit: safeKit }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `儲存品牌設定失敗，資料庫缺少欄位或拒絕寫入（${res.status}：${
+            errText || res.statusText
+          }），請先於 Supabase SQL Editor 執行 docs/wave2-migration.sql 後重試。`,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已儲存品牌視覺與語氣設定至 Supabase（僅存輕量 JSON，不影響 Make #1 速度）。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '儲存品牌設定失敗，無法連線至 Supabase，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async saveSeoProfile(
+    tenantKey: string,
+    seoProfile: SeoProfile,
+  ): Promise<LiveDispatchResult> {
+    const url = `${this.config.url}/rest/v1/tenants?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}`;
+    try {
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({ seo_profile: seoProfile }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `儲存搜尋設定失敗，資料庫缺少 seo_profile 欄位（${res.status}：${
+            errText || res.statusText
+          }），請先執行 docs/wave2-migration.sql 後重試。`,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已同步儲存搜尋與公開資料設定。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '儲存搜尋設定失敗，無法連線至 Supabase，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async fetchBrandLogo(tenantKey: string): Promise<BrandLogoAsset | null> {
+    try {
+      const rows = await this.fetchTable(
+        `tenant_brand_assets?tenant_key=eq.${encodeURIComponent(
+          tenantKey,
+        )}&asset_type=eq.logo&select=mime_type,data_url,updated_at&limit=1`,
+      );
+      if (rows.length === 0) return null;
+      const safeUrl = sanitizeLogoDataUrl(rows[0].data_url);
+      if (!safeUrl) return null;
+      const mimeRaw = asString(rows[0].mime_type);
+      const mimeType: BrandLogoAsset['mimeType'] =
+        mimeRaw === 'image/webp' || mimeRaw === 'image/jpeg'
+          ? mimeRaw
+          : 'image/png';
+      return {
+        mimeType,
+        dataUrl: safeUrl,
+        updatedAt: asString(rows[0].updated_at) || undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async saveBrandLogo(
+    tenantKey: string,
+    asset: BrandLogoAsset,
+  ): Promise<LiveDispatchResult> {
+    const safeUrl = sanitizeLogoDataUrl(asset.dataUrl);
+    if (!safeUrl) {
+      return {
+        ok: false,
+        message: '上傳 Logo 失敗，圖片格式不符合安全白名單（僅接受 PNG/WebP/JPG），請重新上傳。',
+      };
+    }
+    try {
+      const res = await fetch(`${this.config.url}/rest/v1/tenant_brand_assets`, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'resolution=merge-duplicates,return=representation',
+        },
+        body: JSON.stringify({
+          tenant_key: tenantKey,
+          asset_type: 'logo',
+          mime_type: asset.mimeType,
+          data_url: safeUrl,
+          updated_at: new Date().toISOString(),
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `上傳 Logo 失敗，資料表尚未建立或檔案過大（${res.status}：${
+            errText || res.statusText
+          }），請先執行 docs/wave2-migration.sql 後重試。`,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已將壓縮後 Logo 安全存入獨立資產表（tenant_brand_assets）。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '上傳 Logo 失敗，無法連線至 Supabase，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async deleteBrandLogo(tenantKey: string): Promise<LiveDispatchResult> {
+    try {
+      const res = await fetch(
+        `${this.config.url}/rest/v1/tenant_brand_assets?tenant_key=eq.${encodeURIComponent(
+          tenantKey,
+        )}&asset_type=eq.logo`,
+        {
+          method: 'DELETE',
+          headers: this.headers,
+        },
+      );
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `移除 Logo 失敗（${res.status}：${errText || res.statusText}），請確認已執行 docs/wave2-migration.sql 後重試。`,
+        };
+      }
+      return { ok: true, httpStatus: res.status, message: '已移除雲端品牌 Logo。' };
+    } catch {
+      return {
+        ok: false,
+        message: '移除 Logo 失敗，無法連線至 Supabase，請檢查網路後重試。',
       };
     }
   }

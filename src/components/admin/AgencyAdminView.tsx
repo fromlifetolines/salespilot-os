@@ -408,6 +408,17 @@ export function AgencyAdminView({
           </div>
         )}
       </section>
+
+      <div className="flex justify-end border-t border-hairline pt-4 text-[12px]">
+        <a
+          href="./lp/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-ink-muted hover:text-ink hover:underline"
+        >
+          預覽公開官網門面（./lp/）
+        </a>
+      </div>
     </div>
   );
 }

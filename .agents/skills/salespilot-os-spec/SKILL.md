@@ -25,6 +25,10 @@ metadata:
   2. 採「檢核覆蓋率」把關：已核對權重佔比 `< 50%` 時，總分欄位必須回傳 `null` 並顯示「覆蓋率不足，暫不計總分」。
   3. Make #1 後續任何 UPSERT 亦**禁止覆蓋** `tenants.industry_key` 與 `tenants.audit_checks`。
   4. `audit_snapshots` 採 append-only 稽核設計，僅開放 `authenticated` 且具租戶存取權帳號執行 `SELECT` / `INSERT`。
+- **波次 2 品牌套件、對外交付與 SEO 誠實契約**：
+  1. `tenants.brand_kit`、`tenants.seo_profile` 與獨立表 `tenant_brand_assets` 由**網頁端擁有**；Make #1 後續任何 UPSERT **禁止覆蓋**，且 Make #1 查詢 `tenants` 時應只取必要欄位，勿對大欄位做無上限掃描。
+  2. **雙極質感契約**：客戶 `brand_kit` 色票與字體僅套用於「對外交付物」（樣張預覽、A4 HTML/PDF 月報），**嚴禁污染後台單色秩序**。
+  3. **SEO 與法務誠實契約**：未設定正式自訂 `VITE_SITE_URL`（或仍含 `github.io` / `localhost` / `127.0.0.1`）前，所有 `/lp/` 公開頁一律輸出 `noindex, nofollow`、`robots.txt` 輸出 `Disallow: /`，且不產生含假網址的 `sitemap.xml`；隱私權與服務條款頁保留明確「範本草稿」警示；嚴禁將 `VITE_ADMIN_EMAILS` 寫入任何公開靜態 HTML。
 
 ## 2. 既定技術分工（不可任意推翻）
 - **前端介面（GitHub Pages 靜態 SPA）**：React + TypeScript + Vite + Tailwind CSS v3.4，採 Hash 路由（`#/brain`、`#/command`、`#/ads`、`#/reports`、`#/admin`）。
@@ -43,7 +47,8 @@ metadata:
 5. **支柱 4｜多客戶量產（`代理商管理中心`）**（約 85%）：`tenant_members` RLS 隔離、多客戶切換與 3 分鐘新增客戶精靈。缺口：客戶健康度預警（如 14 天未登入或進線驟降）。
 
 ## 4. 多租戶資料庫 Schema（Supabase）
-- `tenants`：`id`、`tenant_key`（唯一隔離鍵，具 `UNIQUE` / `PK` 約束）、`name`、`industry`、`industry_key`、`compliance_level`、`company_brain` (jsonb)、`routing_config` (jsonb)、`unit_economics` (jsonb)、`audit_checks` (jsonb)、`line_channel_status`、`kill_switch`、`created_at`。
+- `tenants`：`id`、`tenant_key`（唯一隔離鍵，具 `UNIQUE` / `PK` 約束）、`name`、`industry`、`industry_key`、`compliance_level`、`company_brain` (jsonb)、`routing_config` (jsonb)、`unit_economics` (jsonb)、`audit_checks` (jsonb)、`brand_kit` (jsonb)、`seo_profile` (jsonb)、`line_channel_status`、`kill_switch`、`created_at`。
+- `tenant_brand_assets`：`tenant_key`（外鍵參照 `tenants`，`ON DELETE CASCADE`）、`asset_type`（`'logo'`）、`mime_type`（`'image/png' | 'image/webp' | 'image/jpeg'`）、`data_url`（`<= 180000` 字元）、`updated_at`（複合主鍵 `(tenant_key, asset_type)`；隔離 Logo 防止 `tenants` 列肥大）。
 - `audit_snapshots`：`id`、`tenant_key`、`audit_type`（`'tracking' | 'google_ads' | 'meta_ads' | 'combined'`）、`verified_score`、`coverage_pct`、`pass_count`、`warn_count`、`fail_count`、`unverified_count`、`payload` (jsonb)、`created_by`、`created_at`（Append-only）。
 - `tenant_members`：`id`、`user_id`（參照 `auth.users`）、`tenant_key`、`role`（`'owner' | 'admin'`）、`created_at`。
 - `leads`：`id`、`tenant_key`、`line_user_id`、`name`、`email`、`last_message`、`intent_level`、`pdpa_consent_at`、`deal_status`、`deal_value`、`deal_currency`、`lost_reason`、`deal_closed_at`、`deal_updated_at`、`last_customer_message_at`、`snooze_until`、Phase 5 歸因預留欄位（`utm_*`、`gclid`、`fbclid`、`event_id`、`consent_marketing`）、`created_at`。

@@ -127,3 +127,19 @@ spacing:
 - **4 態停損診斷徽章**：統一 `1px` 細框膠囊徽章 + `6px` 實心圓點（`建議加碼 #16A34A`、`持續觀察 #D97706`、`建議停損 #DC2626`、`樣本不足／歸因延遲 #71717A`）。
 - **顧問級月報印刷美學（McKinsey 編輯風格）**：`@media print` 採 A4 雙頁內精煉結構，30 秒可掃完；利落 `0–2px` 圓角、大尺度 KPI 數字配充裕留白、右上日期與租戶品牌、底部方法論邊界與資料來源註腳。
 - **表單與手機端防禦規範**：輸入框與內文字級在手機端維持最低 `16px`（防止 iOS Safari 聚焦自動放大）、所有主要按鈕最小點擊區 `44px`、驗證錯誤採 inline 提示且不清空使用者已填欄位、非必填欄位清楚標註「（選填）」。
+
+## 11. 附錄：波次 2 Brand Kit 對外交付套色、安全字體白名單與 3 層 WCAG 防呆
+
+- **雙極質感隔離**：客戶 `brand_kit` 色票與字體僅套用於對外交付物（Brand Kit 右側 A4 樣張預覽、匯出 A4 HTML／PDF 月報），**禁止修改或污染後台系統操作介面**之單色秩序（`#FAFAFA` / `#FFFFFF` / `#E4E4E7` / `#09090B`）。
+- **嚴格 Hex 與安全字體白名單**：
+  - 色碼須通過 `/^#[0-9a-fA-F]{6}$/` 驗證，非法輸入退回深墨 `#09090B`。
+  - 字體僅透過鍵值映射，嚴禁自由文字直接拼入 CSS `<style>`：
+    - `modern-sans`：`Inter, "Noto Sans TC", "PingFang TC", sans-serif`
+    - `editorial-serif`：`"Noto Serif TC", Georgia, serif`（預設搭暖象牙紙 `#FAF9F5`）
+    - `consulting-clean`：`Inter, "Noto Sans TC", sans-serif`（搭 `0–2px` 利落圓角與輕量標題）
+    - `technical-mono`：`"Noto Sans TC", sans-serif` 搭 `"JetBrains Mono", ui-monospace, monospace`
+- **3 層 WCAG 2.1 安全防呆底線**：
+  1. **白底文字對比度**：一般文字 `>= 4.5:1`、大字標題 `>= 3.0:1`；不達標時內文自動退回 `#09090B`。
+  2. **按鈕前景墨色**：對比主色背景，自動在 `#FFFFFF` 與 `#09090B` 間擇高對比度者。
+  3. **紙本分隔線可見度**：裝飾分隔線相對於 `#FFFFFF` 需 `>= 1.5:1`；不達標時列印輸出退回 `#18181B`。
+- **Logo 安全規格**：僅接受 `PNG` / `WebP` / `JPEG`（拒絕 `SVG`，杜絕 XSS）；瀏覽器 Canvas 等比例縮放至寬度 `<= 400px` 且輸出 `<= 120KB`，隔離存放於 `tenant_brand_assets`（禁止寫入 `tenants`）。

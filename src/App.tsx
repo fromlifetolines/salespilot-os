@@ -36,6 +36,8 @@ import type {
   ApprovalTask,
   AuditChecksMap,
   AuditSnapshot,
+  BrandKit,
+  BrandLogoAsset,
   BusinessType,
   CompanyBrain,
   ComplianceLevel,
@@ -106,6 +108,7 @@ export function App() {
   const [templateSaveResult, setTemplateSaveResult] =
     useState<LiveDispatchResult | null>(null);
   const [savingAudit, setSavingAudit] = useState(false);
+  const [savingBrandKit, setSavingBrandKit] = useState(false);
 
   // Guard admin-only route
   useEffect(() => {
@@ -516,6 +519,110 @@ export function App() {
     return res;
   };
 
+  const handleSaveBrandKit = async (
+    kit: BrandKit,
+  ): Promise<LiveDispatchResult> => {
+    setSavingBrandKit(true);
+    if (!supabaseClient) {
+      setStore(dataAdapter.saveBrandKit(activeBundle.tenant.id, kit));
+      setSavingBrandKit(false);
+      return {
+        ok: true,
+        message: '已儲存品牌視覺與語氣設定至本機 DEMO（僅套用於對外交付物）。',
+      };
+    }
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const res = await supabaseClient.saveBrandKit(tenantKey, kit);
+    setSavingBrandKit(false);
+    if (res.ok) {
+      await syncFromSupabase();
+    }
+    return res;
+  };
+
+  const handleSaveBrandLogo = async (
+    asset: BrandLogoAsset,
+  ): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      setStore(dataAdapter.saveBrandLogo(activeBundle.tenant.id, asset));
+      return {
+        ok: true,
+        message: '已將壓縮後 Logo 儲存於本機 DEMO。',
+      };
+    }
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const res = await supabaseClient.saveBrandLogo(tenantKey, asset);
+    if (res.ok) {
+      setStore((prev) => {
+        const cur = prev.tenants[activeBundle.tenant.id];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          tenants: {
+            ...prev.tenants,
+            [activeBundle.tenant.id]: {
+              ...cur,
+              tenant: { ...cur.tenant, brandLogo: asset },
+            },
+          },
+        };
+      });
+    }
+    return res;
+  };
+
+  const handleDeleteBrandLogo = async (): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      setStore(dataAdapter.saveBrandLogo(activeBundle.tenant.id, null));
+      return { ok: true, message: '已移除本機 DEMO 品牌 Logo。' };
+    }
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const res = await supabaseClient.deleteBrandLogo(tenantKey);
+    if (res.ok) {
+      setStore((prev) => {
+        const cur = prev.tenants[activeBundle.tenant.id];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          tenants: {
+            ...prev.tenants,
+            [activeBundle.tenant.id]: {
+              ...cur,
+              tenant: { ...cur.tenant, brandLogo: null },
+            },
+          },
+        };
+      });
+    }
+    return res;
+  };
+
+  // Lazy load active tenant logo from isolated tenant_brand_assets table in LIVE mode
+  useEffect(() => {
+    if (!supabaseClient) return;
+    const tenantId = activeBundle.tenant.id;
+    const tenantKey = activeBundle.tenant.tenantKey ?? tenantId;
+    if (activeBundle.tenant.brandLogo !== undefined) return;
+    let cancelled = false;
+    void supabaseClient.fetchBrandLogo(tenantKey).then((logo) => {
+      if (cancelled) return;
+      setStore((prev) => {
+        const cur = prev.tenants[tenantId];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          tenants: {
+            ...prev.tenants,
+            [tenantId]: { ...cur, tenant: { ...cur.tenant, brandLogo: logo } },
+          },
+        };
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabaseClient, activeBundle.tenant.id, activeBundle.tenant.tenantKey, activeBundle.tenant.brandLogo]);
+
   const handleApplyParsedResult = (
     result: ParsedBrainResult,
     websiteOverride?: string,
@@ -688,6 +795,7 @@ export function App() {
             unitEconomicsSaveResult={unitEconomicsSaveResult}
             savingTemplate={savingTemplate}
             templateSaveResult={templateSaveResult}
+            savingBrandKit={savingBrandKit}
             killSwitchActive={effectiveKillSwitch}
             onChangePhase={handleChangePhase}
             onUpdateBusinessType={handleUpdateBusinessType}
@@ -697,6 +805,9 @@ export function App() {
             onSaveRouting={handleSaveRouting}
             onSaveUnitEconomics={handleSaveUnitEconomics}
             onApplyIndustryTemplate={handleApplyIndustryTemplate}
+            onSaveBrandKit={handleSaveBrandKit}
+            onSaveBrandLogo={handleSaveBrandLogo}
+            onDeleteBrandLogo={handleDeleteBrandLogo}
             onApplyParsedResult={handleApplyParsedResult}
             onSendGeoToApproval={handleSendGeoToApproval}
             onNavigate={navigate}

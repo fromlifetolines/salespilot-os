@@ -97,6 +97,54 @@ export interface AuditSnapshot {
   createdAt: string;
 }
 
+export type BrandFontKey =
+  | 'modern-sans'
+  | 'editorial-serif'
+  | 'consulting-clean'
+  | 'technical-mono';
+
+export type BrandKitPresetId =
+  | 'precision-mono'
+  | 'editorial-warm'
+  | 'consulting-report';
+
+export interface BrandVoiceAxes {
+  formality: number; // 1 (正式) - 10 (口語)
+  accessibility: number; // 1 (專家) - 10 (白話)
+  sharpness: number; // 1 (犀利) - 10 (內斂)
+  warmth: number; // 1 (理性) - 10 (感性)
+  modernity: number; // 1 (傳統) - 10 (創新)
+}
+
+export interface BrandKit {
+  presetId: BrandKitPresetId;
+  primaryHex: string;
+  accentHex: string;
+  headingFontKey: BrandFontKey;
+  bodyFontKey: BrandFontKey;
+  voiceAxes: BrandVoiceAxes;
+  preferredTerms: string[];
+  avoidedTerms: string[];
+  contextToneNotes: string;
+  brandNotes: string;
+}
+
+export interface BrandLogoAsset {
+  mimeType: 'image/png' | 'image/webp' | 'image/jpeg';
+  dataUrl: string;
+  originalBytes?: number;
+  compressedBytes?: number;
+  updatedAt?: string;
+}
+
+export interface SeoProfile {
+  brandName: string;
+  canonicalBaseUrl: string;
+  publicContactEmail: string;
+  socialProfiles: string[];
+  lastAuditSummary: string;
+}
+
 export interface UnitEconomics {
   avgOrderValue: number;
   grossMarginPct: number;
@@ -208,6 +256,9 @@ export interface Tenant {
   routingConfig?: RoutingConfig;
   unitEconomics?: UnitEconomics;
   auditChecks?: AuditChecksMap;
+  brandKit?: BrandKit;
+  seoProfile?: SeoProfile;
+  brandLogo?: BrandLogoAsset | null;
   lineQuota: LineQuotaStatus;
   integrations: IntegrationPreview;
 }

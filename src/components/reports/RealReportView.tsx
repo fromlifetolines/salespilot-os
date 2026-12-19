@@ -382,6 +382,8 @@ export function RealReportView({
             evidenceNote: rec.evidenceNote,
           };
         }),
+      brandKit: tenant.brandKit ?? null,
+      brandLogoDataUrl: tenant.brandLogo?.dataUrl ?? null,
     });
     const safeKey = (tenant.tenantKey ?? tenant.id).replace(/[^a-zA-Z0-9_-]/g, '');
     triggerBlobDownload(
