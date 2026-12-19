@@ -74,8 +74,12 @@ export function BrainStrategyHeader({
   const statusText = isLow
     ? '資料不足，建議補齊以免 AI 下錯關鍵字'
     : isHigh
-      ? '已具備精準投放與 GEO 產文資格'
-      : '已達基礎接待門檻，建議補齊 VOC 與 GEO 問句提升精準度';
+      ? isExpertView
+        ? '已具備精準投放與 GEO 產文資格'
+        : '已具備精準投放與 AI 搜尋問答產文資格'
+      : isExpertView
+        ? '已達基礎接待門檻，建議補齊 VOC 與 GEO 問句提升精準度'
+        : '已達基礎接待門檻，建議補齊常見問題與客戶痛點提升精準度';
 
   const activePhaseDef =
     PHASE_DEFINITIONS.find((item) => item.phase === tenant.phase) ?? PHASE_DEFINITIONS[0];
@@ -185,7 +189,9 @@ export function BrainStrategyHeader({
               三階段漸進解鎖進度（點擊可預覽各階段開通模組）
             </span>
             <span className="mono-metric text-[12px] text-ink-muted">
-              目前啟用：Phase {tenant.phase} / 3（{activePhaseDef.title}）
+              {isExpertView
+                ? `目前啟用：Phase ${tenant.phase} / 3（${activePhaseDef.title}）`
+                : `目前啟用：階段 ${tenant.phase} / 3（${activePhaseDef.title}）`}
             </span>
           </div>
 

@@ -164,7 +164,7 @@ export function LiveBrainEditorCard({
             htmlFor="live-positioning"
             className="mb-1.5 block text-[12px] font-medium text-ink"
           >
-            一句話核心定位（System Prompt 角色定義）
+            {isExpertView ? '一句話核心定位（System Prompt 角色定義）' : '一句話核心定位'}
           </label>
           <input
             id="live-positioning"
