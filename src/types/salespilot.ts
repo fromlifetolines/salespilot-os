@@ -41,11 +41,79 @@ export interface AdCampaignItem {
   headline: string;
   body: string;
   cta: string;
+  utmContent?: string | null;
   status: 'draft' | 'ready' | 'archived';
   createdAt: string;
 }
 
 export type LeadIntentLevel = 'high' | 'medium' | 'general';
+
+export type DealStatus = 'open' | 'won' | 'lost';
+
+export type AdSnapshotPlatform = 'meta' | 'google' | 'other';
+
+export type AdDiagnosticVerdict =
+  | 'scale'
+  | 'observe'
+  | 'stop_loss'
+  | 'insufficient_data';
+
+export interface UnitEconomics {
+  avgOrderValue: number;
+  grossMarginPct: number;
+  salesCycleDays: number;
+  currency: string;
+}
+
+export interface AdCampaignMetricRow {
+  campaignName: string;
+  status: string;
+  resultType: string;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  conversionValue: number;
+  ctrPct: number;
+  frequency: number | null;
+  cpa: number | null;
+  roas: number | null;
+  isRetargeting?: boolean;
+}
+
+export interface AdSnapshotExcludedReasons {
+  summaryRows: number;
+  inactiveRows: number;
+}
+
+export interface AdSnapshotSummaryMetrics {
+  totalSpend: number;
+  totalImpressions: number;
+  totalClicks: number;
+  totalConversions: number;
+  totalConversionValue: number;
+  blendedRoas: number | null;
+  blendedCtrPct: number;
+  hasMixedResultTypes: boolean;
+  resultTypesDetected: string[];
+  campaigns: AdCampaignMetricRow[];
+}
+
+export interface AdPerformanceSnapshot {
+  id: string;
+  tenantKey: string;
+  platform: AdSnapshotPlatform;
+  reportName: string;
+  dateStart: string | null;
+  dateEnd: string | null;
+  currency: string;
+  fileHash: string;
+  resultTypeNote: string | null;
+  summaryMetrics: AdSnapshotSummaryMetrics;
+  excludedRowsCount: number;
+  excludedReasons: AdSnapshotExcludedReasons;
+  createdAt: string;
+}
 
 export type AgentCode = 'A01' | 'A02' | 'A03' | 'A04' | 'A05';
 
@@ -98,6 +166,7 @@ export interface Tenant {
   killSwitch?: boolean;
   lineChannelStatus?: string;
   routingConfig?: RoutingConfig;
+  unitEconomics?: UnitEconomics;
   lineQuota: LineQuotaStatus;
   integrations: IntegrationPreview;
 }
@@ -195,6 +264,14 @@ export interface LeadItem {
   pdpaArticle8ConsentAt: string | null; // 個資法第 8 條同意時間戳
   stage: 'new' | 'qualified' | 'meeting_booked' | 'nurturing' | 'handoff_human';
   estimatedDealNtd: number;
+  dealStatus?: DealStatus;
+  dealValue?: number;
+  dealCurrency?: string;
+  lostReason?: string | null;
+  dealClosedAt?: string | null;
+  dealUpdatedAt?: string | null;
+  lastCustomerMessageAt?: string | null;
+  snoozeUntil?: string | null;
   inquirySummary: string;
   createdAt: string;
 }
@@ -286,6 +363,7 @@ export interface TenantWorkspaceBundle {
   leads: LeadItem[];
   approvals: ApprovalTask[];
   adCampaigns?: AdCampaignItem[];
+  adSnapshots?: AdPerformanceSnapshot[];
   report: MonthlyReport;
 }
 

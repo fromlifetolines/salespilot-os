@@ -1,19 +1,26 @@
 import { createInitialMockState } from '../data/mockTenants';
+import { DEFAULT_UNIT_ECONOMICS } from './adDiagnostics';
 import { scanComplianceAndTone } from './complianceEngine';
 import type {
   AdAngleType,
   AdCampaignItem,
   AdGoal,
+  AdPerformanceSnapshot,
   AdPlatform,
+  AdSnapshotExcludedReasons,
+  AdSnapshotPlatform,
+  AdSnapshotSummaryMetrics,
   ApprovalTask,
   BusinessType,
   ComplianceLevel,
+  DealStatus,
   GrowthPhase,
   LeadItem,
   RoutingConfig,
   RoutingInterceptTrigger,
   SalesPilotStoreState,
   TenantWorkspaceBundle,
+  UnitEconomics,
 } from '../types/salespilot';
 
 export const DEFAULT_LIVE_FORBIDDEN_WORDS: readonly string[] = [
@@ -59,6 +66,16 @@ export interface LiveTenantBrainPayload {
   complianceLevel: ComplianceLevel;
   routingConfig?: RoutingConfig;
   killSwitch?: boolean;
+}
+
+export interface LiveLeadDealPatch {
+  dealStatus?: DealStatus;
+  dealValue?: number;
+  dealCurrency?: string;
+  lostReason?: string | null;
+  dealClosedAt?: string | null;
+  dealUpdatedAt?: string | null;
+  snoozeUntil?: string | null;
 }
 
 export interface CreateTenantWizardPayload {
@@ -233,11 +250,12 @@ export class SupabaseLiveClient {
     const mockBaseline = createInitialMockState();
     const templateBundle = Object.values(mockBaseline.tenants)[0];
 
-    const [tenantRows, leadRows, taskRows, adRows] = await Promise.all([
+    const [tenantRows, leadRows, taskRows, adRows, snapshotRows] = await Promise.all([
       this.fetchTable('tenants?select=*&limit=50'),
       this.fetchTable('leads?select=*&order=created_at.desc&limit=100').catch(() => []),
       this.fetchTable('approval_tasks?select=*&order=created_at.desc&limit=100'),
       this.fetchTable('ad_campaigns?select=*&order=created_at.desc&limit=100').catch(() => []),
+      this.fetchTable('ad_performance_snapshots?select=*&order=date_end.desc.nullslast,created_at.desc&limit=50').catch(() => []),
     ]);
 
     if (tenantRows.length === 0) {
@@ -297,6 +315,80 @@ export class SupabaseLiveClient {
         return !tk || tk === tenantKey || tk === rowId;
       });
 
+      const rawUnitEcon =
+        row.unit_economics && typeof row.unit_economics === 'object'
+          ? (row.unit_economics as JsonRecord)
+          : null;
+      const unitEconomics: UnitEconomics = {
+        avgOrderValue:
+          rawUnitEcon && Number.isFinite(Number(rawUnitEcon.avg_order_value))
+            ? Math.max(0, Number(rawUnitEcon.avg_order_value))
+            : DEFAULT_UNIT_ECONOMICS.avgOrderValue,
+        grossMarginPct:
+          rawUnitEcon && Number.isFinite(Number(rawUnitEcon.gross_margin_pct))
+            ? Math.max(0, Math.min(100, Number(rawUnitEcon.gross_margin_pct)))
+            : DEFAULT_UNIT_ECONOMICS.grossMarginPct,
+        salesCycleDays:
+          rawUnitEcon && Number.isFinite(Number(rawUnitEcon.sales_cycle_days))
+            ? Math.max(0, Math.round(Number(rawUnitEcon.sales_cycle_days)))
+            : DEFAULT_UNIT_ECONOMICS.salesCycleDays,
+        currency:
+          rawUnitEcon && asString(rawUnitEcon.currency)
+            ? asString(rawUnitEcon.currency).toUpperCase()
+            : DEFAULT_UNIT_ECONOMICS.currency,
+      };
+
+      const matchingSnapshots: AdPerformanceSnapshot[] = snapshotRows
+        .filter((s) => asString(s.tenant_key) === tenantKey)
+        .map((s, idx) => {
+          const rawSummary =
+            s.summary_metrics && typeof s.summary_metrics === 'object'
+              ? (s.summary_metrics as AdSnapshotSummaryMetrics)
+              : {
+                  totalSpend: 0,
+                  totalImpressions: 0,
+                  totalClicks: 0,
+                  totalConversions: 0,
+                  totalConversionValue: 0,
+                  blendedRoas: null,
+                  blendedCtrPct: 0,
+                  hasMixedResultTypes: false,
+                  resultTypesDetected: [],
+                  campaigns: [],
+                };
+          const rawExcluded =
+            s.excluded_reasons && typeof s.excluded_reasons === 'object'
+              ? (s.excluded_reasons as AdSnapshotExcludedReasons)
+              : { summaryRows: 0, inactiveRows: 0 };
+          const platformRaw = asString(s.platform);
+          const platform: AdSnapshotPlatform =
+            platformRaw === 'meta' || platformRaw === 'google' ? platformRaw : 'other';
+          return {
+            id: asString(s.id) || `snap-${idx}`,
+            tenantKey,
+            platform,
+            reportName: asString(s.report_name) || 'CSV 快照',
+            dateStart: asString(s.date_start) || null,
+            dateEnd: asString(s.date_end) || null,
+            currency: asString(s.currency) || unitEconomics.currency,
+            fileHash: asString(s.file_hash),
+            resultTypeNote: asString(s.result_type_note) || null,
+            summaryMetrics: {
+              ...rawSummary,
+              campaigns: Array.isArray(rawSummary.campaigns) ? rawSummary.campaigns : [],
+              resultTypesDetected: Array.isArray(rawSummary.resultTypesDetected)
+                ? rawSummary.resultTypesDetected
+                : [],
+            },
+            excludedRowsCount: Number(s.excluded_rows_count) || 0,
+            excludedReasons: {
+              summaryRows: Number(rawExcluded.summaryRows) || 0,
+              inactiveRows: Number(rawExcluded.inactiveRows) || 0,
+            },
+            createdAt: asString(s.created_at) || new Date().toISOString(),
+          };
+        });
+
       const matchingAds: AdCampaignItem[] = adRows
         .filter((ad) => {
           const tk = asString(ad.tenant_key);
@@ -317,6 +409,7 @@ export class SupabaseLiveClient {
           headline: asString(ad.headline),
           body: asString(ad.body),
           cta: asString(ad.cta) || '立即洽詢',
+          utmContent: asString(ad.utm_content) || null,
           status:
             asString(ad.status) === 'ready' || asString(ad.status) === 'archived'
               ? (asString(ad.status) as AdCampaignItem['status'])
@@ -382,6 +475,9 @@ export class SupabaseLiveClient {
               const lid = asString(l.id) || `sb-lead-${idx}`;
               const luid = asString(l.line_user_id) || null;
               const email = asString(l.email) || null;
+              const dealStatusRaw = asString(l.deal_status).toLowerCase();
+              const dealStatus: DealStatus =
+                dealStatusRaw === 'won' || dealStatusRaw === 'lost' ? dealStatusRaw : 'open';
               return {
                 id: lid,
                 tenantId: tenantKey,
@@ -407,12 +503,22 @@ export class SupabaseLiveClient {
                 behavioralStrategy: '即時讀取 Supabase leads 紀錄，核准後透過 Make #2 回覆。',
                 pdpaArticle8ConsentAt: asString(l.pdpa_consent_at) || null,
                 stage: 'new',
-                estimatedDealNtd: Number(l.estimated_deal_ntd) || 38000,
+                estimatedDealNtd: Number(l.estimated_deal_ntd) || 0,
+                dealStatus,
+                dealValue: Number.isFinite(Number(l.deal_value))
+                  ? Math.max(0, Number(l.deal_value))
+                  : 0,
+                dealCurrency: asString(l.deal_currency) || unitEconomics.currency,
+                lostReason: asString(l.lost_reason) || null,
+                dealClosedAt: asString(l.deal_closed_at) || null,
+                dealUpdatedAt: asString(l.deal_updated_at ?? l.updated_at) || null,
+                lastCustomerMessageAt: asString(l.last_customer_message_at) || null,
+                snoozeUntil: asString(l.snooze_until) || null,
                 inquirySummary:
                   asString(l.inquiry_summary) ||
                   asString(l.last_message) ||
                   '由 Make Scenario #1 寫入之真實進線紀錄。',
-                createdAt: formatTs(l.created_at),
+                createdAt: asString(l.created_at) || new Date().toISOString(),
               };
             })
           : mappedApprovals.map((a) => ({
@@ -457,6 +563,8 @@ export class SupabaseLiveClient {
           killSwitch: Boolean(row.kill_switch),
           lineChannelStatus: asString(row.line_channel_status) || 'connected',
           routingConfig,
+          unitEconomics,
+          avgOrderValueNtd: unitEconomics.avgOrderValue,
           integrations: {
             ...templateBundle.tenant.integrations,
             makeScenarioStatus: this.config.makeApproveWebhookUrl
@@ -493,6 +601,7 @@ export class SupabaseLiveClient {
         leads: mappedLeads,
         approvals: mappedApprovals,
         adCampaigns: matchingAds,
+        adSnapshots: matchingSnapshots,
         report: {
           ...templateBundle.report,
           tenantId: tenantKey,
@@ -743,24 +852,42 @@ export class SupabaseLiveClient {
     tenantKey: string,
     item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
   ): Promise<LiveDispatchResult> {
+    const bodyWithUtm: Record<string, unknown> = {
+      tenant_key: tenantKey,
+      platform: item.platform,
+      goal: item.goal,
+      angle: item.angle,
+      headline: item.headline,
+      body: item.body,
+      cta: item.cta,
+      status: item.status,
+    };
+    if (item.utmContent) {
+      bodyWithUtm.utm_content = item.utmContent;
+    }
+
     try {
-      const res = await fetch(`${this.config.url}/rest/v1/ad_campaigns`, {
+      let res = await fetch(`${this.config.url}/rest/v1/ad_campaigns`, {
         method: 'POST',
         headers: {
           ...this.headers,
           Prefer: 'return=representation',
         },
-        body: JSON.stringify({
-          tenant_key: tenantKey,
-          platform: item.platform,
-          goal: item.goal,
-          angle: item.angle,
-          headline: item.headline,
-          body: item.body,
-          cta: item.cta,
-          status: item.status,
-        }),
+        body: JSON.stringify(bodyWithUtm),
       });
+
+      if (!res.ok && 'utm_content' in bodyWithUtm) {
+        const fallbackBody = { ...bodyWithUtm };
+        delete fallbackBody.utm_content;
+        res = await fetch(`${this.config.url}/rest/v1/ad_campaigns`, {
+          method: 'POST',
+          headers: {
+            ...this.headers,
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify(fallbackBody),
+        });
+      }
 
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
@@ -778,6 +905,165 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         message: '收藏廣告草稿失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
+  async saveTenantUnitEconomics(
+    tenantKey: string,
+    unitEconomics: UnitEconomics,
+  ): Promise<LiveDispatchResult> {
+    const url = `${this.config.url}/rest/v1/tenants?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}`;
+    try {
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          unit_economics: {
+            avg_order_value: Math.max(0, unitEconomics.avgOrderValue),
+            gross_margin_pct: Math.max(0, Math.min(100, unitEconomics.grossMarginPct)),
+            sales_cycle_days: Math.max(0, Math.round(unitEconomics.salesCycleDays)),
+            currency: (unitEconomics.currency || 'TWD').toUpperCase(),
+          },
+        }),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `單位經濟儲存失敗，Supabase 回傳 ${res.status}（${
+            errText || res.statusText
+          }），請確認已執行 docs/phase4-migration.sql 後重試。`,
+        };
+      }
+
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '單位經濟參數已同步至 Supabase 雲端，真實戰報將以此單一來源計算保本門檻。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '單位經濟儲存失敗，無法連線至 Supabase 雲端資料庫，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async updateLeadDeal(
+    leadId: string,
+    patch: LiveLeadDealPatch,
+  ): Promise<LiveDispatchResult> {
+    const url = `${this.config.url}/rest/v1/leads?id=eq.${encodeURIComponent(leadId)}`;
+    const body: Record<string, unknown> = {
+      deal_updated_at: new Date().toISOString(),
+    };
+    if (patch.dealStatus !== undefined) body.deal_status = patch.dealStatus;
+    if (patch.dealValue !== undefined) body.deal_value = Math.max(0, patch.dealValue);
+    if (patch.dealCurrency !== undefined) body.deal_currency = patch.dealCurrency;
+    if (patch.lostReason !== undefined) body.lost_reason = patch.lostReason;
+    if (patch.dealClosedAt !== undefined) body.deal_closed_at = patch.dealClosedAt;
+    if (patch.snoozeUntil !== undefined) body.snooze_until = patch.snoozeUntil;
+
+    try {
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `成交狀態儲存失敗，Supabase 回傳 ${res.status}（${
+            errText || res.statusText
+          }），請確認已執行 docs/phase4-migration.sql 後重試。`,
+        };
+      }
+
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已更新至雲端 leads 紀錄。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '成交狀態儲存失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
+  async insertAdPerformanceSnapshot(
+    tenantKey: string,
+    snapshot: Omit<AdPerformanceSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+    userId?: string | null,
+  ): Promise<LiveDispatchResult> {
+    try {
+      const body: Record<string, unknown> = {
+        tenant_key: tenantKey,
+        platform: snapshot.platform,
+        report_name: snapshot.reportName,
+        date_start: snapshot.dateStart,
+        date_end: snapshot.dateEnd,
+        currency: snapshot.currency,
+        file_hash: snapshot.fileHash,
+        result_type_note: snapshot.resultTypeNote,
+        summary_metrics: snapshot.summaryMetrics,
+        excluded_rows_count: snapshot.excludedRowsCount,
+        excluded_reasons: snapshot.excludedReasons,
+      };
+      if (userId) body.imported_by = userId;
+
+      const res = await fetch(`${this.config.url}/rest/v1/ad_performance_snapshots`, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (res.status === 409) {
+        return {
+          ok: false,
+          httpStatus: 409,
+          message: '上傳已阻擋，雲端已存在相同 SHA-256 雜湊的 CSV 快照，請勿重複匯入。',
+        };
+      }
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `寫入廣告快照失敗，Supabase 回傳 ${res.status}（${
+            errText || res.statusText
+          }），請確認已執行 docs/phase4-migration.sql 後重試。`,
+        };
+      }
+
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '廣告 CSV 清洗後快照已寫入雲端（僅存彙總指標，不保存原始檔或個資）。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '寫入廣告快照失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
       };
     }
   }

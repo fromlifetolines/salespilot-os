@@ -3,6 +3,7 @@ import { computeReadinessScore } from '../utils/brainParser';
 import { DEFAULT_ROUTING_CONFIG } from './supabaseAdapter';
 import type {
   AdCampaignItem,
+  AdPerformanceSnapshot,
   AgentMode,
   ApprovalTask,
   CompanyBrain,
@@ -14,6 +15,7 @@ import type {
   SalesPilotStoreState,
   Tenant,
   TenantWorkspaceBundle,
+  UnitEconomics,
 } from '../types/salespilot';
 
 export type DataAdapterMode = 'mock' | 'supabase';
@@ -72,6 +74,14 @@ export interface SalesPilotDataAdapter {
     routingConfig: RoutingConfig,
     killSwitch?: boolean,
   ): SalesPilotStoreState;
+  updateTenantUnitEconomics(
+    tenantId: string,
+    unitEconomics: UnitEconomics,
+  ): SalesPilotStoreState;
+  addAdSnapshot(
+    tenantId: string,
+    snapshot: Omit<AdPerformanceSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+  ): { ok: boolean; error?: string; state: SalesPilotStoreState };
   addAdCampaign(
     tenantId: string,
     item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
@@ -591,6 +601,71 @@ export class MockAdapter implements SalesPilotDataAdapter {
     };
     this.persist(next);
     return deepClone(next);
+  }
+
+  updateTenantUnitEconomics(
+    tenantId: string,
+    unitEconomics: UnitEconomics,
+  ): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          tenant: {
+            ...target.tenant,
+            unitEconomics: {
+              avgOrderValue: Math.max(0, unitEconomics.avgOrderValue),
+              grossMarginPct: Math.max(0, Math.min(100, unitEconomics.grossMarginPct)),
+              salesCycleDays: Math.max(0, Math.round(unitEconomics.salesCycleDays)),
+              currency: (unitEconomics.currency || 'TWD').toUpperCase(),
+            },
+            avgOrderValueNtd: Math.max(0, unitEconomics.avgOrderValue),
+          },
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  addAdSnapshot(
+    tenantId: string,
+    snapshot: Omit<AdPerformanceSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+  ): { ok: boolean; error?: string; state: SalesPilotStoreState } {
+    const target = this.state.tenants[tenantId];
+    if (!target) {
+      return { ok: false, error: '找不到對應租戶，請重新選擇後再試。', state: this.getState() };
+    }
+    const existing = target.adSnapshots ?? [];
+    if (existing.some((s) => s.fileHash === snapshot.fileHash)) {
+      return {
+        ok: false,
+        error: '上傳已阻擋，本機已存在相同 SHA-256 雜湊的 CSV 快照，請勿重複匯入。',
+        state: this.getState(),
+      };
+    }
+    const created: AdPerformanceSnapshot = {
+      ...deepClone(snapshot),
+      id: `snap-${Date.now()}`,
+      tenantKey: target.tenant.tenantKey ?? tenantId,
+      createdAt: new Date().toISOString(),
+    };
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          adSnapshots: [created, ...existing],
+        },
+      },
+    };
+    this.persist(next);
+    return { ok: true, state: deepClone(next) };
   }
 
   createDemoTenant(payload: {

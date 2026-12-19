@@ -19,6 +19,7 @@ import {
   SupabaseLiveClient,
   type CreateTenantWizardPayload,
   type LiveDispatchResult,
+  type LiveLeadDealPatch,
   type LiveTenantBrainPayload,
 } from './services/supabaseAdapter';
 import {
@@ -29,6 +30,7 @@ import {
 } from './services/supabaseAuth';
 import type {
   AdCampaignItem,
+  AdPerformanceSnapshot,
   ApprovalTask,
   BusinessType,
   CompanyBrain,
@@ -39,6 +41,7 @@ import type {
   RouteTabId,
   RoutingConfig,
   SalesPilotStoreState,
+  UnitEconomics,
 } from './types/salespilot';
 import { buildGeoDraftApprovalTask, type ParsedBrainResult } from './utils/brainParser';
 
@@ -90,6 +93,9 @@ export function App() {
     useState<LiveDispatchResult | null>(null);
   const [savingRouting, setSavingRouting] = useState(false);
   const [routingSaveResult, setRoutingSaveResult] =
+    useState<LiveDispatchResult | null>(null);
+  const [savingUnitEconomics, setSavingUnitEconomics] = useState(false);
+  const [unitEconomicsSaveResult, setUnitEconomicsSaveResult] =
     useState<LiveDispatchResult | null>(null);
 
   // Guard admin-only route
@@ -224,6 +230,7 @@ export function App() {
     setDispatchNotice(null);
     setLiveBrainSaveResult(null);
     setRoutingSaveResult(null);
+    setUnitEconomicsSaveResult(null);
     if (supabaseClient) {
       setStore((prev) => ({
         ...prev,
@@ -345,6 +352,71 @@ export function App() {
     if (result.ok) {
       await syncFromSupabase();
     }
+  };
+
+  const handleSaveUnitEconomics = async (ue: UnitEconomics) => {
+    setSavingUnitEconomics(true);
+    setUnitEconomicsSaveResult(null);
+
+    if (!supabaseClient) {
+      setStore(dataAdapter.updateTenantUnitEconomics(activeBundle.tenant.id, ue));
+      setSavingUnitEconomics(false);
+      setUnitEconomicsSaveResult({
+        ok: true,
+        message: '已更新本機 DEMO 單位經濟參數，戰報保本門檻已同步。',
+      });
+      return;
+    }
+
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const result = await supabaseClient.saveTenantUnitEconomics(tenantKey, ue);
+    setSavingUnitEconomics(false);
+    setUnitEconomicsSaveResult(result);
+    if (result.ok) {
+      await syncFromSupabase();
+    }
+  };
+
+  const handleSaveAdSnapshot = async (
+    snapshot: Omit<AdPerformanceSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+  ): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      const res = dataAdapter.addAdSnapshot(activeBundle.tenant.id, snapshot);
+      if (!res.ok) {
+        return { ok: false, message: res.error ?? '快照儲存失敗，請確認檔案未重複。' };
+      }
+      setStore(res.state);
+      return {
+        ok: true,
+        message: '已將清洗後的 CSV 指標快照存入本機 DEMO（僅存彙總與活動指標）。',
+      };
+    }
+
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const result = await supabaseClient.insertAdPerformanceSnapshot(
+      tenantKey,
+      snapshot,
+      authSession?.userId ?? null,
+    );
+    if (result.ok) {
+      await syncFromSupabase();
+    }
+    return result;
+  };
+
+  const handleUpdateLeadDeal = async (
+    leadId: string,
+    patch: LiveLeadDealPatch,
+  ): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      setStore(dataAdapter.updateLead(activeBundle.tenant.id, leadId, patch));
+      return { ok: true, message: '已更新本機 DEMO 成交狀態與金額。' };
+    }
+    const result = await supabaseClient.updateLeadDeal(leadId, patch);
+    if (result.ok) {
+      await syncFromSupabase();
+    }
+    return result;
   };
 
   const handleApplyParsedResult = (
@@ -515,6 +587,8 @@ export function App() {
             liveBrainSaveResult={liveBrainSaveResult}
             savingRouting={savingRouting}
             routingSaveResult={routingSaveResult}
+            savingUnitEconomics={savingUnitEconomics}
+            unitEconomicsSaveResult={unitEconomicsSaveResult}
             killSwitchActive={effectiveKillSwitch}
             onChangePhase={handleChangePhase}
             onUpdateBusinessType={handleUpdateBusinessType}
@@ -522,6 +596,7 @@ export function App() {
             onUpdateBrain={handleUpdateBrain}
             onSaveLiveBrain={handleSaveLiveBrain}
             onSaveRouting={handleSaveRouting}
+            onSaveUnitEconomics={handleSaveUnitEconomics}
             onApplyParsedResult={handleApplyParsedResult}
             onSendGeoToApproval={handleSendGeoToApproval}
             onNavigate={navigate}
@@ -540,6 +615,7 @@ export function App() {
             onRefreshLive={() => void syncFromSupabase()}
             onSimulateIncomingLead={handleSimulateIncomingLead}
             onUpdateLead={handleUpdateLead}
+            onUpdateLeadDeal={handleUpdateLeadDeal}
             onUpdateApproval={handleUpdateApproval}
             onApproveTaskAsync={handleApproveTaskAsync}
           />
@@ -565,6 +641,7 @@ export function App() {
             isLiveMode={isLiveMode}
             syncLoading={syncLoading}
             onRefreshLive={() => void syncFromSupabase()}
+            onSaveAdSnapshot={handleSaveAdSnapshot}
           />
         );
       case 'admin':

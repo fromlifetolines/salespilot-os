@@ -113,4 +113,17 @@ spacing:
 - **Mobile (`< 768px`，實測基準 `375px`)**：根容器採用 `min-h-[100dvh]` 防網址列跳動；隱藏側邊欄，底部固定 4 鍵導覽（大腦／指揮台／彈藥庫／戰報），指揮台額外浮動單手「批准並發送 LINE」＋「編輯草稿」操作列，全站零橫向捲軸溢出。
 
 ## 9. Agent Prompt Guide（Antigravity / Stitch 對齊指令）
-> 請嚴格遵循根目錄 `DESIGN.md`（v3.5）與 `.agents/skills/salespilot-os-spec/SKILL.md` 開發前端：頁面採 `#FAFAFA` 冷白畫布與 `#FFFFFF` 純白卡片，以 `1px solid #E4E4E7` 細線區隔，主字色 `#09090B`、即時營運 `#16A34A`、合規風險 `#DC2626`。間距嚴格採用 4pt 階梯（4/8/12/16/24/32/48px），所有數字強制 `JetBrains Mono` 搭配 `tabular-nums`，所有按鈕具備 `@media (hover: hover)`、`:focus-visible`、`active:scale-[0.98]`、`aria-disabled` 與骨架載入狀態，無側邊粗色條、無多餘 UI Emoji。
+> 請嚴格遵循根目錄 `DESIGN.md`（v4.0）與 `.agents/skills/salespilot-os-spec/SKILL.md` 開發前端：頁面採 `#FAFAFA` 冷白畫布與 `#FFFFFF` 純白卡片，以 `1px solid #E4E4E7` 細線區隔，主字色 `#09090B`、即時營運 `#16A34A`、合規風險 `#DC2626`、克制琥珀 `#D97706`、中性灰 `#71717A`。間距嚴格採用 4pt 階梯（4/8/12/16/24/32/48px），所有數字強制 `JetBrains Mono` 搭配 `tabular-nums`，所有按鈕具備 `@media (hover: hover)`、`:focus-visible`、`active:scale-[0.98]`、`aria-disabled` 與骨架載入狀態，無側邊粗色條、無多餘 UI Emoji。
+
+---
+
+## 10. 附錄：Phase 4 財務帳本與印刷美學規範
+
+嚴格延續既有 `#FAFAFA` / `#FFFFFF` / `#E4E4E7` / `#09090B` / `#16A34A` / `#DC2626` 色票，新增克制琥珀 `#D97706` 與中性灰 `#71717A` 供 4 態停損診斷專用；禁止改用深海藍或彩虹漸層破壞品牌統一性。
+
+- **Shell 與按鈕（v0 / Vercel 紀律）**：極致單色克制、標題採負字距（`-0.025em`），主按鈕實心 `#09090B`、次按鈕 `#FFFFFF` + `1px solid #E4E4E7`，無霓虹光暈、無側邊粗色條。
+- **表格與雙軌對帳尺（Mixpanel / Ramp 紀律）**：統一 `1px` 水平細線網格、零厚陰影、桌面列 Hover 採柔和 `#F4F4F5`（包覆於 `@media (hover: hover)`），所有金額、ROAS、CPA、比率與差額強制 `tabular-nums` 等寬對齊。
+- **資料來源浮水印與狀態碼（Palantir 紀律）**：每張數據卡左下角採 `11px` uppercase monospace（`JetBrains Mono` / `ui-monospace`）呈現資料身世（例：`SRC: META_CSV · 2026-12-01–12-15 · TWD · EXCL: 4` 或 `SRC: LEADS_DB · WON_ONLY`）。
+- **4 態停損診斷徽章**：統一 `1px` 細框膠囊徽章 + `6px` 實心圓點（`建議加碼 #16A34A`、`持續觀察 #D97706`、`建議停損 #DC2626`、`樣本不足／歸因延遲 #71717A`）。
+- **顧問級月報印刷美學（McKinsey 編輯風格）**：`@media print` 採 A4 雙頁內精煉結構，30 秒可掃完；利落 `0–2px` 圓角、大尺度 KPI 數字配充裕留白、右上日期與租戶品牌、底部方法論邊界與資料來源註腳。
+- **表單與手機端防禦規範**：輸入框與內文字級在手機端維持最低 `16px`（防止 iOS Safari 聚焦自動放大）、所有主要按鈕最小點擊區 `44px`、驗證錯誤採 inline 提示且不清空使用者已填欄位、非必填欄位清楚標註「（選填）」。

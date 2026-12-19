@@ -68,6 +68,7 @@ export function AdArsenalView({
   );
   const [variants, setVariants] = useState<GeneratedAdVariant[]>([]);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [copiedUtmIdx, setCopiedUtmIdx] = useState<number | null>(null);
   const [savingIdx, setSavingIdx] = useState<number | null>(null);
   const [actionNotice, setActionNotice] = useState<LiveDispatchResult | null>(null);
 
@@ -116,6 +117,41 @@ export function AdArsenalView({
     );
   };
 
+  const getAngleUtmContent = (angle: GeneratedAdVariant['angle']): string => {
+    if (angle === 'contrarian') return 'angle_b';
+    if (angle === 'social_proof') return 'angle_c';
+    return 'angle_a';
+  };
+
+  const buildUtmQuery = (variant: GeneratedAdVariant): string => {
+    const utmSource =
+      platform === 'google_search'
+        ? 'google'
+        : platform === 'line_broadcast'
+          ? 'line'
+          : 'meta';
+    const utmMedium = platform === 'google_search' ? 'cpc' : platform === 'line_broadcast' ? 'oa_message' : 'paid_social';
+    const campaignSlug = `${tenant.tenantKey ?? tenant.id}_${goal}`
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '_');
+    const utmContent = getAngleUtmContent(variant.angle);
+    return `?utm_source=${encodeURIComponent(utmSource)}&utm_medium=${encodeURIComponent(utmMedium)}&utm_campaign=${encodeURIComponent(campaignSlug)}&utm_content=${encodeURIComponent(utmContent)}`;
+  };
+
+  const handleCopyUtm = async (variant: GeneratedAdVariant, idx: number) => {
+    const utmQuery = buildUtmQuery(variant);
+    try {
+      await navigator.clipboard.writeText(utmQuery);
+      setCopiedUtmIdx(idx);
+      window.setTimeout(() => setCopiedUtmIdx(null), 1800);
+    } catch {
+      setActionNotice({
+        ok: false,
+        message: '複製 UTM 失敗，瀏覽器未授權剪貼簿權限，請手動複製網址參數。',
+      });
+    }
+  };
+
   const handleSaveVariant = async (variant: GeneratedAdVariant, idx: number) => {
     if (savingIdx !== null) return;
     setSavingIdx(idx);
@@ -128,6 +164,7 @@ export function AdArsenalView({
       headline: variant.headline,
       body: variant.body,
       cta: variant.cta,
+      utmContent: getAngleUtmContent(variant.angle),
       status: 'ready',
     });
     setSavingIdx(null);
@@ -458,8 +495,27 @@ export function AdArsenalView({
                     <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
                       <button
                         type="button"
+                        onClick={() => void handleCopyUtm(variant, idx)}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-sm border border-transparent bg-transparent px-3 text-[12px] font-medium text-ink-muted transition-[transform,opacity,background-color] hover:bg-surface-2 hover:text-ink active:scale-[0.98] md:h-[34px] md:min-h-0"
+                        title={buildUtmQuery(variant)}
+                      >
+                        {copiedUtmIdx === idx ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-semantic-success" />
+                            <span className="mono-metric text-semantic-success">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            複製 UTM 尾綴
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => void handleCopyVariant(variant, idx)}
-                        className="sp-btn-secondary min-h-[40px] text-[12px] md:h-[34px] md:min-h-0"
+                        className="sp-btn-secondary min-h-[44px] text-[12px] md:h-[34px] md:min-h-0"
                       >
                         {copiedIdx === idx ? (
                           <>
@@ -479,7 +535,7 @@ export function AdArsenalView({
                         disabled={savingIdx === idx}
                         aria-disabled={savingIdx === idx}
                         onClick={() => void handleSaveVariant(variant, idx)}
-                        className="sp-btn-primary min-h-[40px] text-[12px] md:h-[34px] md:min-h-0"
+                        className="sp-btn-primary min-h-[44px] text-[12px] md:h-[34px] md:min-h-0"
                       >
                         <BookmarkPlus className="h-3.5 w-3.5" />
                         {savingIdx === idx

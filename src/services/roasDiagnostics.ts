@@ -1,3 +1,10 @@
+import type { AdPerformanceSnapshot } from '../types/salespilot';
+import {
+  computeUnitEconomics,
+  escapeHtml,
+  type CampaignDiagnosis,
+} from './adDiagnostics';
+
 export interface RoasInput {
   adSpendNtd: number;
   clicks: number;
@@ -8,12 +15,12 @@ export interface RoasInput {
 
 export interface RoasDiagnosticOutput {
   revenueNtd: number;
-  actualRoas: number;
-  breakEvenRoas: number;
-  actualCpaNtd: number;
-  breakEvenCpaNtd: number;
+  actualRoas: number | null;
+  breakEvenRoas: number | null;
+  actualCpaNtd: number | null;
+  breakEvenCpaNtd: number | null;
   conversionRatePct: number;
-  merRatio: number;
+  merRatio: number | null;
   netContributionNtd: number;
   verdict: 'scale' | 'observe' | 'stop_loss';
   verdictLabel: string;
@@ -21,39 +28,62 @@ export interface RoasDiagnosticOutput {
 }
 
 export function calculateRoasDiagnostics(input: RoasInput): RoasDiagnosticOutput {
-  const adSpend = Math.max(0, input.adSpendNtd);
-  const clicks = Math.max(0, input.clicks);
-  const conversions = Math.max(0, input.conversions);
-  const aov = Math.max(0, input.avgOrderValueNtd);
-  const marginRatio = Math.min(0.95, Math.max(0.05, input.grossMarginPct / 100));
+  const adSpend = Number.isFinite(input.adSpendNtd) ? Math.max(0, input.adSpendNtd) : 0;
+  const clicks = Number.isFinite(input.clicks) ? Math.max(0, input.clicks) : 0;
+  const conversions = Number.isFinite(input.conversions)
+    ? Math.max(0, input.conversions)
+    : 0;
+  const aov = Number.isFinite(input.avgOrderValueNtd)
+    ? Math.max(0, input.avgOrderValueNtd)
+    : 0;
+  const ue = computeUnitEconomics({
+    avgOrderValue: aov,
+    grossMarginPct: input.grossMarginPct,
+  });
 
   const revenueNtd = Math.round(conversions * aov);
-  const actualRoas = adSpend > 0 ? Number((revenueNtd / adSpend).toFixed(2)) : 0;
-  const breakEvenRoas = Number((1 / marginRatio).toFixed(2));
-  const actualCpaNtd = conversions > 0 ? Math.round(adSpend / conversions) : 0;
-  const breakEvenCpaNtd = Math.round(aov * marginRatio);
+  const actualRoas = adSpend > 0 ? Number((revenueNtd / adSpend).toFixed(2)) : null;
+  const breakEvenRoas = ue.breakEvenRoas;
+  const actualCpaNtd = conversions > 0 ? Math.round(adSpend / conversions) : null;
+  const breakEvenCpaNtd = ue.breakEvenCpa;
   const conversionRatePct =
     clicks > 0 ? Number(((conversions / clicks) * 100).toFixed(2)) : 0;
   const merRatio = actualRoas;
+  const marginRatio = ue.grossMarginRatio ?? 0;
   const netContributionNtd = Math.round(revenueNtd * marginRatio - adSpend);
 
   let verdict: RoasDiagnosticOutput['verdict'] = 'observe';
-  let verdictLabel = '持續觀察優化';
+  let verdictLabel = '持續觀察';
   let actionAdvice =
     '目前接近損益兩平邊界，建議先至「2. 廣告彈藥庫」替換 3 組高差異化切角降低點擊成本，暫不大幅拉高預算。';
 
-  if (adSpend === 0 || conversions === 0) {
+  if (!ue.configured) {
+    verdict = 'observe';
+    verdictLabel = '尚未設定單位經濟';
+    actionAdvice =
+      '請填入平均客單價與毛利率（皆須大於 0），系統即可算出保本 ROAS 與保本 CPA 上限。';
+  } else if (adSpend === 0 || conversions === 0) {
     verdict = 'observe';
     verdictLabel = '尚待補齊成交樣本';
-    actionAdvice = '請填入本月實際廣告花費與成交筆數，系統即可即時算出保本 ROAS 與加減碼建議。';
-  } else if (actualRoas >= breakEvenRoas * 1.35 && netContributionNtd > 0) {
+    actionAdvice =
+      '請填入本月實際廣告花費與成交筆數，系統即可算出實際 ROAS 與加減碼建議。';
+  } else if (
+    actualRoas !== null &&
+    breakEvenRoas !== null &&
+    actualRoas >= breakEvenRoas * 1.2 &&
+    netContributionNtd > 0
+  ) {
     verdict = 'scale';
-    verdictLabel = '建議加碼擴量';
-    actionAdvice = `實際 ROAS（${actualRoas}x）明顯高於保本門檻（${breakEvenRoas}x），單筆獲客成本尚低於保本 CPA，可每週以 20% 幅度穩健加碼並補充新切角防疲乏。`;
-  } else if (actualRoas < breakEvenRoas) {
+    verdictLabel = '建議加碼';
+    actionAdvice = `實際 ROAS（${actualRoas}x）高於保本門檻（${breakEvenRoas}x），可由人工於廣告後台每次以 15%–20% 幅度穩健調整並補充新切角防疲乏。`;
+  } else if (
+    actualRoas !== null &&
+    breakEvenRoas !== null &&
+    actualRoas < breakEvenRoas
+  ) {
     verdict = 'stop_loss';
-    verdictLabel = '建議立即停損檢修';
-    actionAdvice = `實際 ROAS（${actualRoas}x）低於保本門檻（${breakEvenRoas}x），每投廣告皆為虧損狀態。請先暫停高消耗素材，檢查著陸頁清晰度與 LINE 2 分鐘承接轉換率。`;
+    verdictLabel = '建議停損';
+    actionAdvice = `實際 ROAS（${actualRoas}x）低於保本門檻（${breakEvenRoas}x），請由人工檢查高消耗素材、著陸頁清晰度與 LINE 承接率。`;
   }
 
   return {
@@ -75,6 +105,7 @@ export interface MonthlyReportExportPayload {
   tenantName: string;
   tenantKey: string;
   industry: string;
+  currency: string;
   isLiveMode: boolean;
   generatedAt: string;
   totalInquiries: number;
@@ -85,102 +116,308 @@ export interface MonthlyReportExportPayload {
   avgResponseTimeLabel: string;
   savedHours: number;
   lineSavingsNtd: number;
+  crmWonCount: number;
+  crmWonRevenue: number;
+  latestSnapshot: AdPerformanceSnapshot | null;
+  diagnoses: CampaignDiagnosis[];
   roas: RoasDiagnosticOutput;
   roasInput: RoasInput;
 }
 
+/**
+ * McKinsey-style A4 monochrome editorial HTML report.
+ * Strictly escapes every dynamic value to prevent XSS and excludes all PII.
+ */
 export function generateMonthlyRenewalReportHtml(
   data: MonthlyReportExportPayload,
 ): string {
   const nf = new Intl.NumberFormat('zh-TW');
-  const verdictColor =
-    data.roas.verdict === 'scale'
-      ? '#059669'
-      : data.roas.verdict === 'stop_loss'
-        ? '#dc2626'
-        : '#d97706';
+  const safeTenantName = escapeHtml(data.tenantName);
+  const safeTenantKey = escapeHtml(data.tenantKey);
+  const safeIndustry = escapeHtml(data.industry);
+  const safeCurrency = escapeHtml(data.currency || 'TWD');
+  const safeGeneratedAt = escapeHtml(data.generatedAt);
+  const safeApprovalRate = escapeHtml(data.approvalRateLabel);
+  const safeAvgResp = escapeHtml(data.avgResponseTimeLabel);
+
+  const platformSpend = data.latestSnapshot?.summaryMetrics.totalSpend ?? 0;
+  const platformValue = data.latestSnapshot?.summaryMetrics.totalConversionValue ?? 0;
+  const platformRoas = data.latestSnapshot?.summaryMetrics.blendedRoas ?? null;
+  const delta = platformValue - data.crmWonRevenue;
+
+  const scaleCount = data.diagnoses.filter((d) => d.verdict === 'scale').length;
+  const observeCount = data.diagnoses.filter((d) => d.verdict === 'observe').length;
+  const stopCount = data.diagnoses.filter((d) => d.verdict === 'stop_loss').length;
+  const insufCount = data.diagnoses.filter((d) => d.verdict === 'insufficient_data').length;
+  const totalCamp = Math.max(1, data.diagnoses.length);
+
+  const findings: Array<{ severity: string; title: string; detail: string }> = [];
+  for (const d of data.diagnoses) {
+    if (d.verdict === 'stop_loss') {
+      findings.push({
+        severity: 'Critical',
+        title: `建議停損：${d.campaignName}`,
+        detail: d.reason,
+      });
+    } else if (d.creativeFatigueWarning) {
+      findings.push({
+        severity: 'High',
+        title: `素材疲乏提示：${d.campaignName}`,
+        detail: d.creativeFatigueWarning,
+      });
+    }
+  }
+  if (data.latestSnapshot && data.latestSnapshot.excludedRowsCount > 0) {
+    findings.push({
+      severity: 'Medium',
+      title: `已排除 ${data.latestSnapshot.excludedRowsCount} 列非有效廣告資料`,
+      detail: `含 ${data.latestSnapshot.excludedReasons.summaryRows} 列總計／空白列與 ${data.latestSnapshot.excludedReasons.inactiveRows} 列暫停／移除活動，避免失真重複計算。`,
+    });
+  }
+  if (data.crmWonCount === 0) {
+    findings.push({
+      severity: 'Low',
+      title: 'CRM 尚未回寫已成交（won）金額',
+      detail: '請於「1. 業務指揮台」更新洽談潛客之成交狀態與金額，建立平台與實收雙軌對帳基準。',
+    });
+  }
+  if (findings.length === 0) {
+    findings.push({
+      severity: 'Low',
+      title: '目前無高風險異常項目',
+      detail: '持續追蹤 48 小時未跟進潛客與每週廣告快照變化即可。',
+    });
+  }
+
+  const findingsRowsHtml = findings
+    .map(
+      (f) => `<tr>
+        <td class="mono sev-${escapeHtml(f.severity.toLowerCase())}">${escapeHtml(f.severity)}</td>
+        <td><strong>${escapeHtml(f.title)}</strong></td>
+        <td>${escapeHtml(f.detail)}</td>
+      </tr>`,
+    )
+    .join('\n');
+
+  const diagnosisRowsHtml =
+    data.diagnoses.length > 0
+      ? data.diagnoses
+          .map((d) => {
+            const dotColor =
+              d.verdict === 'scale'
+                ? '#16a34a'
+                : d.verdict === 'stop_loss'
+                  ? '#dc2626'
+                  : d.verdict === 'observe'
+                    ? '#d97706'
+                    : '#71717a';
+            return `<tr>
+              <td>${escapeHtml(d.campaignName)}</td>
+              <td class="mono num">${nf.format(Math.round(d.row.spend))}</td>
+              <td class="mono num">${nf.format(d.row.conversions)}</td>
+              <td class="mono num">${d.actualRoas !== null ? `${d.actualRoas}x` : '—'}</td>
+              <td><span class="pill"><span class="dot" style="background:${dotColor}"></span>${escapeHtml(
+                d.verdictLabel,
+              )}</span></td>
+            </tr>`;
+          })
+          .join('\n')
+      : '<tr><td colspan="5" style="color:#71717a">本期尚未匯入廣告 CSV 快照。</td></tr>';
+
+  const snapshotWatermark = data.latestSnapshot
+    ? `SRC: ${escapeHtml(data.latestSnapshot.platform.toUpperCase())}_CSV · ${escapeHtml(
+        data.latestSnapshot.dateStart ?? 'N/A',
+      )}–${escapeHtml(data.latestSnapshot.dateEnd ?? 'N/A')} · ${escapeHtml(
+        data.latestSnapshot.currency,
+      )} · EXCL: ${data.latestSnapshot.excludedRowsCount}`
+    : 'SRC: NO_CSV_SNAPSHOT';
 
   return `<!doctype html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SalesPilot OS｜${data.tenantName} 月度戰報</title>
+  <title>SalesPilot OS｜${safeTenantName} 月度營運戰報</title>
   <style>
-    :root { --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --bg:#f7f7f5; --accent:#2563eb; }
-    * { box-sizing: border-box; }
-    body { margin:0; padding:32px 20px; background:var(--bg); color:var(--ink); font-family:Inter,"Noto Sans TC",sans-serif; font-size:14px; line-height:1.6; }
-    .sheet { max-width:900px; margin:0 auto; background:#fff; border:1px solid var(--line); border-radius:8px; padding:36px 40px; }
-    header { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:24px; gap:16px; flex-wrap:wrap; }
-    h1 { margin:0; font-size:24px; letter-spacing:-0.02em; }
-    h2 { margin:24px 0 12px; font-size:16px; border-bottom:1px solid var(--line); padding-bottom:6px; }
-    .meta { color:var(--muted); font-size:12px; margin-top:4px; }
+    :root { --ink:#09090b; --muted:#52525b; --subtle:#71717a; --line:#e4e4e7; --surface:#fafafa; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:28px 16px; background:var(--surface); color:var(--ink); font-family:Inter,"Noto Sans TC",system-ui,sans-serif; font-size:12.5px; line-height:1.5; }
+    .sheet { max-width:820px; margin:0 auto; background:#fff; border:1px solid var(--line); border-radius:2px; padding:34px 40px; }
+    .kicker { font-family:"JetBrains Mono",ui-monospace,monospace; font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--subtle); }
+    header { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1px solid var(--ink); padding-bottom:14px; margin-bottom:20px; gap:16px; }
+    h1 { margin:4px 0 0; font-size:21px; font-weight:600; letter-spacing:-0.025em; }
+    h2 { margin:20px 0 8px; font-size:12px; font-weight:600; letter-spacing:0.02em; text-transform:uppercase; border-bottom:1px solid var(--line); padding-bottom:4px; color:var(--ink); }
+    .meta-right { text-align:right; font-size:11px; color:var(--muted); }
     .mono { font-family:"JetBrains Mono",ui-monospace,monospace; font-variant-numeric:tabular-nums; }
-    .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
-    .card { border:1px solid var(--line); border-radius:6px; padding:14px; background:#fff; }
-    .label { font-size:12px; color:var(--muted); }
-    .val { font-size:22px; font-weight:600; margin-top:6px; }
-    .box { border:1px solid var(--line); border-radius:6px; padding:14px 16px; background:var(--bg); margin-top:12px; }
-    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
-    th,td { border:1px solid var(--line); padding:8px 12px; text-align:left; }
-    th { background:var(--bg); }
-    .print-btn { height:36px; padding:0 14px; border:0; border-radius:6px; background:#111; color:#fff; cursor:pointer; font-size:13px; }
+    .num { text-align:right; }
+    .kpi-band { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:10px; }
+    .kpi { border:1px solid var(--line); border-radius:2px; padding:12px; }
+    .kpi-label { font-size:11px; color:var(--muted); }
+    .kpi-val { font-size:22px; font-weight:600; margin-top:4px; letter-spacing:-0.02em; }
+    .watermark { font-family:"JetBrains Mono",ui-monospace,monospace; font-size:9.5px; letter-spacing:0.04em; text-transform:uppercase; color:var(--subtle); margin-top:6px; }
+    .recon { display:grid; grid-template-columns:1fr auto 1fr; gap:12px; align-items:center; border:1px solid var(--line); border-radius:2px; padding:14px; background:var(--surface); }
+    .recon-center { text-align:center; padding:0 12px; border-left:1px solid var(--line); border-right:1px solid var(--line); font-size:11px; color:var(--muted); }
+    .bar-wrap { display:flex; height:10px; border:1px solid var(--line); margin-top:10px; overflow:hidden; }
+    table { width:100%; border-collapse:collapse; font-size:11.5px; margin-top:8px; }
+    th,td { border-bottom:1px solid var(--line); padding:7px 8px; text-align:left; vertical-align:top; }
+    th { font-size:10.5px; text-transform:uppercase; color:var(--muted); font-weight:600; background:var(--surface); }
+    tr { break-inside:avoid; page-break-inside:avoid; }
+    .pill { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--line); border-radius:2px; padding:1px 6px; font-size:10.5px; white-space:nowrap; }
+    .dot { width:6px; height:6px; border-radius:999px; display:inline-block; }
+    .sev-critical { color:#dc2626; font-weight:600; }
+    .sev-high { color:#d97706; font-weight:600; }
+    .sev-medium { color:#09090b; font-weight:600; }
+    .sev-low { color:#71717a; }
+    .roadmap { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:8px; }
+    .rm-box { border:1px solid var(--line); border-radius:2px; padding:10px 12px; }
+    .rm-title { font-size:11px; font-weight:600; margin-bottom:4px; }
+    .rm-box ul { margin:0; padding-left:16px; color:var(--muted); font-size:11px; }
+    footer { margin-top:22px; border-top:1px solid var(--line); padding-top:10px; font-size:10px; color:var(--subtle); display:flex; justify-content:space-between; gap:16px; }
+    .print-btn { height:34px; padding:0 12px; border:1px solid var(--ink); border-radius:2px; background:var(--ink); color:#fff; cursor:pointer; font-size:12px; }
     @media print {
-      @page { size:A4 portrait; margin:14mm; }
+      @page { size:A4 portrait; margin:12mm; }
       body { background:#fff; padding:0; }
       .sheet { border:0; padding:0; max-width:none; }
       .print-btn { display:none; }
     }
-    @media (max-width:700px) { .grid { grid-template-columns:repeat(2,1fr); } }
   </style>
 </head>
 <body>
   <main class="sheet">
     <header>
       <div>
-        <h1>${data.tenantName}｜AI 虛擬業務部月度戰報</h1>
-        <div class="meta">租戶代碼：<span class="mono">${data.tenantKey}</span> ｜ 產業：${data.industry} ｜ 資料來源：${data.isLiveMode ? 'Supabase LIVE 真實資料' : 'DEMO 試算資料'} ｜ 產出時間：<span class="mono">${data.generatedAt}</span></div>
+        <div class="kicker">SalesPilot OS · Executive Performance Brief</div>
+        <h1>${safeTenantName}｜月度雙軌營運戰報</h1>
+        <div class="watermark">TENANT: ${safeTenantKey} · ${safeIndustry} · MODE: ${
+          data.isLiveMode ? 'SUPABASE_LIVE' : 'DEMO_SANDBOX'
+        }</div>
       </div>
-      <button type="button" class="print-btn" onclick="window.print()">列印 ／ 另存 PDF</button>
+      <div class="meta-right">
+        <div class="mono">${safeGeneratedAt}</div>
+        <div>貨幣基準：${safeCurrency}</div>
+        <div style="margin-top:6px"><button type="button" class="print-btn" onclick="window.print()">列印 ／ 另存 PDF</button></div>
+      </div>
     </header>
 
     <section>
-      <h2>一、本月真實業務營運數據</h2>
-      <div class="grid">
-        <div class="card"><div class="label">累計進線數</div><div class="val mono">${nf.format(data.totalInquiries)}</div></div>
-        <div class="card"><div class="label">已核准送出</div><div class="val mono" style="color:#059669">${nf.format(data.approvedCount)}</div></div>
-        <div class="card"><div class="label">待處理草稿</div><div class="val mono" style="color:#d97706">${nf.format(data.pendingCount)}</div></div>
-        <div class="card"><div class="label">高意圖潛客</div><div class="val mono" style="color:#dc2626">${nf.format(data.highIntentCount)}</div></div>
-      </div>
-      <div class="box">
-        <div>平均處理／回應時間：<strong class="mono">${data.avgResponseTimeLabel}</strong> ｜ 審批核准率：<strong class="mono">${data.approvalRateLabel}</strong></div>
-        <div style="margin-top:6px">預估省下人工工時（每筆人工初篩＋撰稿 8 分鐘基準）：<strong class="mono">${data.savedHours.toFixed(1)} 小時</strong> ｜ 0 元 Reply vs 付費推播省費（每則 NT$0.18 基準）：<strong class="mono">NT$${nf.format(data.lineSavingsNtd)}</strong></div>
+      <h2>1. 封面摘要與核心數據帶</h2>
+      <div class="kpi-band">
+        <div class="kpi">
+          <div class="kpi-label">累計進線數</div>
+          <div class="kpi-val mono">${nf.format(data.totalInquiries)}</div>
+          <div class="watermark">SRC: LEADS_DB / TASKS</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">已核准送出</div>
+          <div class="kpi-val mono">${nf.format(data.approvedCount)}</div>
+          <div class="watermark">RATE: ${safeApprovalRate}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">平均處理時間</div>
+          <div class="kpi-val mono" style="font-size:17px">${safeAvgResp}</div>
+          <div class="watermark">SAVED: ${data.savedHours.toFixed(1)} HRS (EST)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">CRM 已成交筆數</div>
+          <div class="kpi-val mono">${nf.format(data.crmWonCount)}</div>
+          <div class="watermark">SRC: LEADS_DB · WON_ONLY</div>
+        </div>
       </div>
     </section>
 
     <section>
-      <h2>二、廣告投報率（ROAS ／ 保本 CPA ／ MER）診斷摘要</h2>
+      <h2>2. 雙軌對帳差額尺與活動狀態分布</h2>
+      <div class="recon">
+        <div>
+          <div class="kpi-label">廣告平台回報帳（CSV 快照）</div>
+          <div class="kpi-val mono">${safeCurrency} ${nf.format(Math.round(platformValue))}</div>
+          <div class="watermark">花費 ${nf.format(Math.round(platformSpend))} · BLENDED ROAS ${
+            platformRoas !== null ? `${platformRoas}x` : '—'
+          }</div>
+          <div class="watermark">${snapshotWatermark}</div>
+        </div>
+        <div class="recon-center">
+          <div>兩軌差額</div>
+          <div class="mono" style="font-weight:600;color:#09090b;font-size:13px">${
+            delta >= 0 ? '+' : ''
+          }${nf.format(Math.round(delta))}</div>
+          <div style="font-size:10px;margin-top:2px">禁止直接相加為雙倍營收</div>
+        </div>
+        <div style="text-align:right">
+          <div class="kpi-label">CRM 真實入帳（leads: won）</div>
+          <div class="kpi-val mono">${safeCurrency} ${nf.format(Math.round(data.crmWonRevenue))}</div>
+          <div class="watermark">SRC: LEADS_DB · WON_ONLY · ${nf.format(data.crmWonCount)} 筆</div>
+          <div class="watermark">EST: REPLY_MODEL · PRE-V2（NT$${nf.format(data.lineSavingsNtd)} 基準試算）</div>
+        </div>
+      </div>
+
+      <div class="bar-wrap" aria-label="活動診斷分布">
+        <div style="width:${(scaleCount / totalCamp) * 100}%;background:#16a34a"></div>
+        <div style="width:${(observeCount / totalCamp) * 100}%;background:#d97706"></div>
+        <div style="width:${(stopCount / totalCamp) * 100}%;background:#dc2626"></div>
+        <div style="width:${(insufCount / totalCamp) * 100}%;background:#71717a"></div>
+      </div>
+      <div class="watermark">建議加碼 ${scaleCount} · 持續觀察 ${observeCount} · 建議停損 ${stopCount} · 樣本不足／歸因延遲 ${insufCount}</div>
+
       <table>
         <thead>
-          <tr>
-            <th>廣告花費</th><th>成交數 / 點擊數</th><th>實際 ROAS</th><th>保本 ROAS</th><th>實際 CPA vs 保本 CPA</th><th>判定建議</th>
-          </tr>
+          <tr><th>活動名稱</th><th class="num">花費</th><th class="num">轉換數</th><th class="num">ROAS</th><th>4 態判定</th></tr>
         </thead>
-        <tbody>
-          <tr>
-            <td class="mono">NT$${nf.format(data.roasInput.adSpendNtd)}</td>
-            <td class="mono">${nf.format(data.roasInput.conversions)} / ${nf.format(data.roasInput.clicks)} (${data.roas.conversionRatePct}%)</td>
-            <td class="mono"><strong>${data.roas.actualRoas}x</strong></td>
-            <td class="mono">${data.roas.breakEvenRoas}x</td>
-            <td class="mono">NT$${nf.format(data.roas.actualCpaNtd)} / NT$${nf.format(data.roas.breakEvenCpaNtd)}</td>
-            <td style="color:${verdictColor};font-weight:600">${data.roas.verdictLabel}</td>
-          </tr>
-        </tbody>
+        <tbody>${diagnosisRowsHtml}</tbody>
       </table>
-      <div class="box">
-        <strong>下月行動建議：</strong>${data.roas.actionAdvice}
+    </section>
+
+    <section>
+      <h2>3. 嚴重度排序發現清單（Critical → Low）</h2>
+      <table>
+        <thead>
+          <tr><th style="width:90px">等級</th><th style="width:240px">發現項目</th><th>說明與口徑備註</th></tr>
+        </thead>
+        <tbody>${findingsRowsHtml}</tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>4. 分期行動建議</h2>
+      <div class="roadmap">
+        <div class="rm-box">
+          <div class="rm-title">本週快贏（7 天內）</div>
+          <ul>
+            <li>人工確認建議停損之高消耗活動。</li>
+            <li>補齊逾時 48 小時未跟進潛客狀態。</li>
+            <li>替換疑似素材疲乏之廣告切角。</li>
+          </ul>
+        </div>
+        <div class="rm-box">
+          <div class="rm-title">中期優化（1–3 月）</div>
+          <ul>
+            <li>持續累積每月 CSV 快照觀察 CTR 趨勢。</li>
+            <li>統一使用 UTM 尾綴追蹤轉換來源。</li>
+            <li>定期更新企業大腦與單位經濟參數。</li>
+          </ul>
+        </div>
+        <div class="rm-box">
+          <div class="rm-title">長期策略（Phase 5 銜接）</div>
+          <ul>
+            <li>串接離線轉換（gclid / fbclid）回傳。</li>
+            <li>視需求啟用 Make #1 v2 智慧分流。</li>
+            <li>建立跨季 CRM 實收與廣告投報對照。</li>
+          </ul>
+        </div>
       </div>
     </section>
+
+    <footer>
+      <div>
+        <strong>5. 資料來源與計算邊界：</strong>平台帳取自瀏覽器端清洗之 CSV 快照（排除總計與暫停列）；CRM 實收帳僅計算狀態為 won 之金額；LINE 省費標註為 PRE-V2 基準試算而非實收帳單。手動試算區 ROAS（${
+          data.roas.actualRoas !== null ? `${data.roas.actualRoas}x` : '—'
+        }）不併入正式對帳總計。
+      </div>
+      <div style="text-align:right;white-space:nowrap">
+        本報表不含客戶電話、完整姓名或 LINE ID。<br/>
+        SalesPilot OS · 雙軌對帳戰報
+      </div>
+    </footer>
   </main>
 </body>
 </html>

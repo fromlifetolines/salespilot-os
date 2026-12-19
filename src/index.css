@@ -204,18 +204,37 @@ dialog::backdrop {
     font-weight: 500;
     line-height: 1.4;
   }
+
+  .sp-watermark {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-size: 11px;
+    line-height: 1.35;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink-subtle);
+  }
+
+  .sp-hover-row {
+    transition: background-color 120ms ease;
+  }
+
+  @media (hover: hover) {
+    .sp-hover-row:hover {
+      background-color: var(--color-surface-2);
+    }
+  }
 }
 
-/* CEO PDF Executive Briefing Print Styles */
+/* McKinsey-style A4 Portrait Print Styles */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 14mm;
+    margin: 12mm;
   }
 
   body {
     background-color: #ffffff !important;
-    color: #0f172a !important;
+    color: #09090b !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -235,7 +254,18 @@ dialog::backdrop {
   .sp-card {
     break-inside: avoid;
     page-break-inside: avoid;
-    border-color: #cbd5e1 !important;
+    border-color: #e4e4e7 !important;
+    border-radius: 2px !important;
     box-shadow: none !important;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

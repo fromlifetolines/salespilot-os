@@ -12,6 +12,7 @@ import type {
   RouteTabId,
   RoutingConfig,
   TenantWorkspaceBundle,
+  UnitEconomics,
 } from '../../types/salespilot';
 import type { ParsedBrainResult } from '../../utils/brainParser';
 import { BrainExportCard } from './BrainExportCard';
@@ -24,6 +25,7 @@ import { BrainStrategyHeader } from './BrainStrategyHeader';
 import { BrainVoiceComplianceCard } from './BrainVoiceComplianceCard';
 import { LiveBrainEditorCard } from './LiveBrainEditorCard';
 import { RoutingRulesCard } from './RoutingRulesCard';
+import { UnitEconomicsCard } from './UnitEconomicsCard';
 
 interface CompanyBrainViewProps {
   bundle: TenantWorkspaceBundle;
@@ -32,6 +34,8 @@ interface CompanyBrainViewProps {
   liveBrainSaveResult?: LiveDispatchResult | null;
   savingRouting?: boolean;
   routingSaveResult?: LiveDispatchResult | null;
+  savingUnitEconomics?: boolean;
+  unitEconomicsSaveResult?: LiveDispatchResult | null;
   killSwitchActive: boolean;
   onChangePhase: (phase: GrowthPhase) => void;
   onUpdateBusinessType: (businessType: BusinessType) => void;
@@ -39,6 +43,7 @@ interface CompanyBrainViewProps {
   onUpdateBrain: (patch: Partial<CompanyBrain>) => void;
   onSaveLiveBrain?: (payload: LiveTenantBrainPayload) => Promise<void>;
   onSaveRouting?: (routingConfig: RoutingConfig, killSwitch: boolean) => Promise<void> | void;
+  onSaveUnitEconomics?: (ue: UnitEconomics) => Promise<void> | void;
   onApplyParsedResult: (result: ParsedBrainResult, websiteOverride?: string) => void;
   onSendGeoToApproval: (scenario: GeoPromptScenario) => void;
   onNavigate: (tab: RouteTabId) => void;
@@ -51,6 +56,8 @@ export function CompanyBrainView({
   liveBrainSaveResult = null,
   savingRouting = false,
   routingSaveResult = null,
+  savingUnitEconomics = false,
+  unitEconomicsSaveResult = null,
   killSwitchActive,
   onChangePhase,
   onUpdateBusinessType,
@@ -58,6 +65,7 @@ export function CompanyBrainView({
   onUpdateBrain,
   onSaveLiveBrain,
   onSaveRouting,
+  onSaveUnitEconomics,
   onApplyParsedResult,
   onSendGeoToApproval,
   onNavigate,
@@ -110,6 +118,17 @@ export function CompanyBrainView({
           saving={savingRouting}
           saveResult={routingSaveResult}
           onSaveRouting={onSaveRouting}
+        />
+      )}
+
+      {/* Phase 4: Single-source Unit Economics Card */}
+      {onSaveUnitEconomics && (
+        <UnitEconomicsCard
+          tenant={bundle.tenant}
+          isLiveMode={isLiveMode}
+          saving={savingUnitEconomics}
+          saveResult={unitEconomicsSaveResult}
+          onSaveUnitEconomics={onSaveUnitEconomics}
         />
       )}
 

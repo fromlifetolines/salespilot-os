@@ -4,6 +4,9 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Edit3,
   Link2,
   Loader2,
@@ -20,11 +23,17 @@ import {
   Wand2,
   XCircle,
 } from 'lucide-react';
+import { evaluateOverdue48hLeads } from '../../services/adDiagnostics';
 import { scanComplianceAndTone } from '../../services/complianceEngine';
 import { auditHeadlineAndCreative } from '../../services/headlineAudit';
 import { evaluateLeadIntent } from '../../services/leadIntentScoring';
 import type {
+  LiveDispatchResult,
+  LiveLeadDealPatch,
+} from '../../services/supabaseAdapter';
+import type {
   ApprovalTask,
+  DealStatus,
   LeadItem,
   TenantWorkspaceBundle,
 } from '../../types/salespilot';
@@ -45,6 +54,10 @@ interface CommandCenterViewProps {
     approval: Omit<ApprovalTask, 'id' | 'tenantId' | 'leadId' | 'createdAt'>,
   ) => { leadId: string; approvalId: string };
   onUpdateLead: (leadId: string, patch: Partial<LeadItem>) => void;
+  onUpdateLeadDeal?: (
+    leadId: string,
+    patch: LiveLeadDealPatch,
+  ) => Promise<LiveDispatchResult> | LiveDispatchResult;
   onUpdateApproval: (approvalId: string, patch: Partial<ApprovalTask>) => void;
   onApproveTaskAsync?: (task: ApprovalTask) => Promise<void> | void;
 }
@@ -229,6 +242,7 @@ export function CommandCenterView({
   onRefreshLive,
   onSimulateIncomingLead,
   onUpdateLead,
+  onUpdateLeadDeal,
   onUpdateApproval,
   onApproveTaskAsync,
 }: CommandCenterViewProps) {
@@ -240,9 +254,22 @@ export function CommandCenterView({
   );
   const [queueFilter, setQueueFilter] = useState<'pending' | 'all'>('pending');
   const [highIntentOnly, setHighIntentOnly] = useState(false);
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [overdueDrawerOpen, setOverdueDrawerOpen] = useState(false);
   const [editingApprovalId, setEditingApprovalId] = useState<string | null>(null);
   const [editDraftText, setEditDraftText] = useState('');
   const [linePreviewOpen, setLinePreviewOpen] = useState(false);
+
+  // Deal closure inline state for activeLead
+  const [dealStatusDraft, setDealStatusDraft] = useState<DealStatus>('open');
+  const [dealValueDraft, setDealValueDraft] = useState('0');
+  const [lostReasonDraft, setLostReasonDraft] = useState('');
+  const [dealSaving, setDealSaving] = useState(false);
+  const [dealFeedback, setDealFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [snoozingLeadId, setSnoozingLeadId] = useState<string | null>(null);
 
   // Live 1-second visual countdown map for incoming leads
   const [countdownMap, setCountdownMap] = useState<Record<string, number>>({});
@@ -321,12 +348,82 @@ export function CommandCenterView({
     }));
   }, [leads]);
 
+  const overdueEvaluations = useMemo(() => evaluateOverdue48hLeads(leads), [leads]);
+  const overdueLeadIdSet = useMemo(
+    () => new Set(overdueEvaluations.map((o) => o.lead.id)),
+    [overdueEvaluations],
+  );
+
   const highIntentCount = evaluatedLeads.filter((e) => e.intent.level === 'high').length;
-  const displayedLeads = highIntentOnly
-    ? evaluatedLeads.filter((e) => e.intent.level === 'high')
-    : evaluatedLeads;
+  const displayedLeads = useMemo(() => {
+    let list = evaluatedLeads;
+    if (highIntentOnly) {
+      list = list.filter((e) => e.intent.level === 'high');
+    }
+    if (overdueOnly) {
+      list = list.filter((e) => overdueLeadIdSet.has(e.lead.id));
+    }
+    return list;
+  }, [evaluatedLeads, highIntentOnly, overdueOnly, overdueLeadIdSet]);
 
   const activeLead = leads.find((l) => l.id === selectedLeadId) ?? leads[0] ?? null;
+
+  useEffect(() => {
+    if (!activeLead) return;
+    setDealStatusDraft(activeLead.dealStatus ?? 'open');
+    setDealValueDraft(String(activeLead.dealValue ?? 0));
+    setLostReasonDraft(activeLead.lostReason ?? '');
+    setDealFeedback(null);
+  }, [
+    activeLead?.id,
+    activeLead?.dealStatus,
+    activeLead?.dealValue,
+    activeLead?.lostReason,
+  ]);
+
+  const handleSaveDeal = async () => {
+    if (!activeLead) return;
+    const numericValue = Number(dealValueDraft);
+    if (!Number.isFinite(numericValue) || numericValue < 0) {
+      setDealFeedback({
+        ok: false,
+        text: '儲存失敗，實際成交金額不可為負數，請輸入 0 或以上數字後重試。',
+      });
+      return;
+    }
+    setDealSaving(true);
+    setDealFeedback(null);
+    const nowIso = new Date().toISOString();
+    const patch: LiveLeadDealPatch = {
+      dealStatus: dealStatusDraft,
+      dealValue: Math.max(0, numericValue),
+      dealCurrency: tenant.unitEconomics?.currency ?? 'TWD',
+      lostReason: dealStatusDraft === 'lost' ? lostReasonDraft.trim() || null : null,
+      dealClosedAt:
+        dealStatusDraft === 'won' ? activeLead.dealClosedAt ?? nowIso : null,
+      dealUpdatedAt: nowIso,
+    };
+
+    if (onUpdateLeadDeal) {
+      const res = await onUpdateLeadDeal(activeLead.id, patch);
+      setDealFeedback({ ok: res.ok, text: res.message });
+    } else {
+      onUpdateLead(activeLead.id, patch);
+      setDealFeedback({ ok: true, text: '已更新成交狀態與金額。' });
+    }
+    setDealSaving(false);
+  };
+
+  const handleSnoozeLead24h = async (leadId: string) => {
+    setSnoozingLeadId(leadId);
+    const snoozeUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    if (onUpdateLeadDeal) {
+      await onUpdateLeadDeal(leadId, { snoozeUntil });
+    } else {
+      onUpdateLead(leadId, { snoozeUntil });
+    }
+    setSnoozingLeadId(null);
+  };
   const activeApproval =
     approvals.find((a) => a.id === selectedApprovalId) ??
     visibleApprovals[0] ??
@@ -611,6 +708,84 @@ export function CommandCenterView({
               );
             })}
           </ol>
+        </section>
+      )}
+
+      {/* Collapsible 48h Overdue Alert Drawer (default collapsed single-line hairline bar) */}
+      {overdueEvaluations.length > 0 && (
+        <section
+          aria-label="48 小時未跟進逾時警報"
+          className="no-print rounded-md border border-semantic-error/30 bg-canvas"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={() => setOverdueDrawerOpen((prev) => !prev)}
+              className="inline-flex min-h-[36px] items-center gap-2 text-left text-[13px] font-medium text-semantic-error"
+              aria-expanded={overdueDrawerOpen}
+            >
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                有 <span className="mono-metric font-semibold">{overdueEvaluations.length}</span> 位洽談中潛客逾時 48 小時未跟進
+              </span>
+              {overdueDrawerOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setOverdueOnly((prev) => !prev)}
+              className={`inline-flex min-h-[36px] items-center rounded-sm border px-3 text-[12px] font-medium transition-[transform,background-color] active:scale-[0.98] ${
+                overdueOnly
+                  ? 'border-semantic-error bg-semantic-error-bg text-semantic-error'
+                  : 'border-hairline bg-surface-1 text-ink hover:bg-surface-2'
+              }`}
+            >
+              {overdueOnly ? '已開啟：只看逾時警報' : '只看逾時警報'}
+            </button>
+          </div>
+
+          {overdueDrawerOpen && (
+            <div className="divide-y divide-hairline border-t border-hairline px-4 py-2">
+              {overdueEvaluations.map((ev) => (
+                <div
+                  key={ev.lead.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedLeadId(ev.lead.id)}
+                        className="font-semibold text-ink hover:underline"
+                      >
+                        {ev.lead.name}
+                      </button>
+                      <span className="mono-metric text-semantic-error">
+                        逾時 {ev.elapsedHours} 小時
+                      </span>
+                      {ev.usedFallbackTime && (
+                        <span className="text-[11px] text-ink-subtle">
+                          依最後異動時間推算
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={snoozingLeadId === ev.lead.id}
+                    onClick={() => void handleSnoozeLead24h(ev.lead.id)}
+                    className="sp-btn-secondary min-h-[40px] px-3 text-[12px] active:scale-[0.98] md:h-[32px] md:min-h-0"
+                  >
+                    {snoozingLeadId === ev.lead.id ? '暫緩中...' : '暫緩 24h'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -1162,6 +1337,104 @@ export function CommandCenterView({
                   </span>
                 </div>
                 <p className="mt-1 text-[12px] text-ink-muted">{activeLead.inquirySummary}</p>
+              </div>
+
+              {/* Phase 4: Real Deal Closure Loop (writes to leads.deal_*) */}
+              <div className="rounded-md border border-hairline bg-surface-1 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-ink">
+                    真實成交閉環回寫
+                  </span>
+                  <span className="sp-watermark">
+                    {dataMode === 'supabase' ? 'LEADS.DEAL_*' : 'DEMO_LOCAL'}
+                  </span>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="lead-deal-status"
+                    className="mb-1 block text-[11px] font-medium text-ink-muted"
+                  >
+                    銷售狀態
+                  </label>
+                  <select
+                    id="lead-deal-status"
+                    value={dealStatusDraft}
+                    onChange={(e) => {
+                      setDealStatusDraft(e.target.value as DealStatus);
+                      setDealFeedback(null);
+                    }}
+                    className="min-h-[44px] w-full rounded-sm border border-hairline-strong bg-canvas px-2.5 text-[16px] text-ink md:min-h-[34px] md:text-[12px]"
+                  >
+                    <option value="open">洽談中（open）</option>
+                    <option value="won">已成交（won）</option>
+                    <option value="lost">未成交（lost）</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="lead-deal-value"
+                    className="mb-1 block text-[11px] font-medium text-ink-muted"
+                  >
+                    實際成交金額（{tenant.unitEconomics?.currency ?? 'TWD'}，&gt;= 0）
+                  </label>
+                  <input
+                    id="lead-deal-value"
+                    type="number"
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
+                    value={dealValueDraft}
+                    onChange={(e) => {
+                      setDealValueDraft(e.target.value);
+                      setDealFeedback(null);
+                    }}
+                    className="min-h-[44px] w-full rounded-sm border border-hairline-strong bg-canvas px-2.5 text-[16px] text-ink mono-metric md:min-h-[34px] md:text-[12px]"
+                  />
+                </div>
+
+                {dealStatusDraft === 'lost' && (
+                  <div>
+                    <label
+                      htmlFor="lead-lost-reason"
+                      className="mb-1 block text-[11px] font-medium text-ink-muted"
+                    >
+                      未成交原因（選填）
+                    </label>
+                    <input
+                      id="lead-lost-reason"
+                      type="text"
+                      value={lostReasonDraft}
+                      onChange={(e) => {
+                        setLostReasonDraft(e.target.value);
+                        setDealFeedback(null);
+                      }}
+                      placeholder="例如：預算不足、時程延後"
+                      className="min-h-[44px] w-full rounded-sm border border-hairline-strong bg-canvas px-2.5 text-[16px] text-ink md:min-h-[34px] md:text-[12px]"
+                    />
+                  </div>
+                )}
+
+                {dealFeedback && (
+                  <p
+                    role="status"
+                    className={`text-[11px] font-medium ${
+                      dealFeedback.ok ? 'text-semantic-success' : 'text-semantic-error'
+                    }`}
+                  >
+                    {dealFeedback.text}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  disabled={dealSaving}
+                  onClick={() => void handleSaveDeal()}
+                  className="sp-btn-primary min-h-[44px] w-full text-[12px] md:h-[34px] md:min-h-0"
+                >
+                  {dealSaving ? '正在寫回成交狀態...' : '儲存成交狀態'}
+                </button>
               </div>
 
               {/* Identity Stitching */}
