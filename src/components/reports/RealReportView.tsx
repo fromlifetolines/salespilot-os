@@ -91,7 +91,7 @@ export function RealReportView({
   onSaveAuditChecks,
   onCreateAuditSnapshot,
 }: RealReportViewProps) {
-  const { isExpertView } = useViewMode();
+  const { isExpertView, setViewMode } = useViewMode();
   const { tenant, brain, leads, approvals } = bundle;
   const snapshots = bundle.adSnapshots ?? [];
   const auditSnapshots = bundle.auditSnapshots ?? [];
@@ -427,9 +427,11 @@ export function RealReportView({
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-4 print:hidden">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
-              3. REAL PERFORMANCE REPORT
-            </span>
+            {isExpertView && (
+              <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
+                3. REAL PERFORMANCE REPORT
+              </span>
+            )}
             <span
               className={`sp-badge border mono-metric ${
                 isLiveMode
@@ -437,14 +439,22 @@ export function RealReportView({
                   : 'border-hairline bg-surface-1 text-ink-muted'
               }`}
             >
-              {isLiveMode ? 'Supabase LIVE 真實帳本' : 'DEMO 範例沙盒'}
+              {isLiveMode
+                ? isExpertView
+                  ? 'Supabase LIVE 真實帳本'
+                  : '雲端真實數據'
+                : isExpertView
+                  ? 'DEMO 範例沙盒'
+                  : '示範資料'}
             </span>
           </div>
           <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.025em] text-ink">
-            真實戰報與雙軌對帳
+            {isExpertView ? '真實戰報與雙軌對帳' : '真實戰報'}
           </h1>
           <p className="mt-1 text-[13px] text-ink-muted">
-            區分「平台回報帳（CSV 快照）」與「CRM 實收帳（leads: won）」，所有數據附來源浮水印，禁止雙倍重複加總。
+            {isExpertView
+              ? '區分「平台回報帳（CSV 快照）」與「CRM 實收帳（leads: won）」，所有數據附來源浮水印，禁止雙倍重複加總。'
+              : '分開呈現廣告平台數字與實際成交入帳，避免重複加總看錯營收。'}
           </p>
         </div>
 
@@ -489,36 +499,54 @@ export function RealReportView({
         </div>
       )}
 
-      {/* Wave 1: 3 Clean Subtabs inside 3. 真實戰報 */}
-      <nav
-        aria-label="戰報與體檢子分頁"
-        className="no-print flex items-center gap-4 overflow-x-auto border-b border-hairline"
-      >
-        {[
-          { id: 'ledger', label: '雙軌對帳與 CSV' },
-          { id: 'tracking', label: '追蹤與歸因體檢' },
-          { id: 'health', label: '帳號健康評分' },
-        ].map((tab) => {
-          const active = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              aria-current={active ? 'page' : undefined}
-              onClick={() => setActiveSubTab(tab.id as 'ledger' | 'tracking' | 'health')}
-              className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors md:min-h-[38px] ${
-                active
-                  ? 'border-primary text-ink'
-                  : 'border-transparent text-ink-muted hover:text-ink'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Wave 1: 3 Clean Subtabs (Expert mode shows full engineering tables; Boss mode stays focused) */}
+      {isExpertView ? (
+        <nav
+          aria-label="戰報與體檢子分頁"
+          className="no-print flex items-center gap-4 overflow-x-auto border-b border-hairline"
+        >
+          {[
+            { id: 'ledger', label: '雙軌對帳與 CSV' },
+            { id: 'tracking', label: '追蹤與歸因體檢' },
+            { id: 'health', label: '帳號健康評分' },
+          ].map((tab) => {
+            const active = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveSubTab(tab.id as 'ledger' | 'tracking' | 'health')}
+                className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors md:min-h-[38px] ${
+                  active
+                    ? 'border-primary text-ink'
+                    : 'border-transparent text-ink-muted hover:text-ink'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      ) : (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-sm border border-hairline bg-canvas px-4 py-2.5 text-[12px]">
+          <span className="text-ink-muted">
+            目前為老闆極簡總覽，已收合追蹤門檻明細、權重表與資料來源浮水印。
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('expert');
+              setActiveSubTab('tracking');
+            }}
+            className="sp-btn-secondary min-h-[36px] px-3 text-[12px]"
+          >
+            切換專家檢核明細
+          </button>
+        </div>
+      )}
 
-      {activeSubTab === 'tracking' && (
+      {isExpertView && activeSubTab === 'tracking' && (
         <TrackingAuditPanel
           tenant={tenant}
           forbiddenWords={brain.brandVoice.forbiddenWords}
@@ -533,7 +561,7 @@ export function RealReportView({
         />
       )}
 
-      {activeSubTab === 'health' && (
+      {isExpertView && activeSubTab === 'health' && (
         <AccountHealthPanel
           tenant={tenant}
           auditSnapshots={auditSnapshots}
@@ -550,7 +578,7 @@ export function RealReportView({
         />
       )}
 
-      <div className={activeSubTab === 'ledger' ? 'space-y-6' : 'hidden print:block print:space-y-6'}>
+      <div className={!isExpertView || activeSubTab === 'ledger' ? 'space-y-6' : 'hidden print:block print:space-y-6'}>
       {/* Wave 1: Pre-Flight 5-Light Gate Strip */}
       <PreFlightStrip
         lights={computePreFlightGate({
@@ -559,7 +587,10 @@ export function RealReportView({
           leads,
           adCampaigns,
         })}
-        onJumpToTracking={() => setActiveSubTab('tracking')}
+        onJumpToTracking={() => {
+          setViewMode('expert');
+          setActiveSubTab('tracking');
+        }}
       />
 
       {/* Dual-Track Horizontal Reconciliation Ruler */}
@@ -629,14 +660,18 @@ export function RealReportView({
                 </div>
               </div>
             </div>
-            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-              {snapshotWatermark}
-            </div>
+            {isExpertView && (
+              <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+                {snapshotWatermark}
+              </div>
+            )}
           </div>
 
           {/* Center Delta Scale */}
           <div className="flex flex-col items-center justify-center rounded-sm border border-hairline bg-canvas px-5 py-4 text-center lg:min-w-[190px]">
-            <div className="sp-watermark">TRACK DELTA</div>
+            <div className={isExpertView ? 'sp-watermark' : 'text-[11px] font-medium text-ink-subtle'}>
+              {isExpertView ? 'TRACK DELTA' : '兩軌落差'}
+            </div>
             <div className="mono-metric mt-1 text-[20px] font-semibold text-ink">
               {activeSnapshot
                 ? `${dualTrackDelta >= 0 ? '+' : ''}${nf.format(Math.round(dualTrackDelta))}`
@@ -655,7 +690,7 @@ export function RealReportView({
           <div className="flex flex-col justify-between rounded-sm border border-hairline bg-surface-1 p-4">
             <div>
               <div className="text-[12px] font-medium text-ink-muted">
-                右軌｜CRM 真實入帳（leads: won）
+                {isExpertView ? '右軌｜CRM 真實入帳（leads: won）' : '右軌｜實際成交入帳'}
               </div>
               <div
                 className={`mono-metric mt-2 min-h-[30px] text-[26px] font-semibold leading-tight ${
@@ -679,9 +714,11 @@ export function RealReportView({
                 </div>
               </div>
             </div>
-            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-              SRC: LEADS_DB · WON_ONLY
-            </div>
+            {isExpertView && (
+              <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+                SRC: LEADS_DB · WON_ONLY
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -866,13 +903,15 @@ export function RealReportView({
               所有加減碼與暫停動作須由人工在廣告後台執行，系統預設維持 PAUSED 不自動扣款。
             </p>
           </div>
-          <span className="sp-watermark">
-            {ueDerived.configured
-              ? `BREAK-EVEN ROAS ${ueDerived.breakEvenRoas}x · CPA ${ueDerived.currency} ${nf.format(
-                  ueDerived.breakEvenCpa ?? 0,
-                )} · LAG ${ueDerived.salesCycleDays}D`
-              : 'UNIT_ECONOMICS: UNSET'}
-          </span>
+          {isExpertView && (
+            <span className="sp-watermark">
+              {ueDerived.configured
+                ? `BREAK-EVEN ROAS ${ueDerived.breakEvenRoas}x · CPA ${ueDerived.currency} ${nf.format(
+                    ueDerived.breakEvenCpa ?? 0,
+                  )} · LAG ${ueDerived.salesCycleDays}D`
+                : 'UNIT_ECONOMICS: UNSET'}
+            </span>
+          )}
         </div>
 
         {diagnoses.length === 0 ? (
@@ -997,9 +1036,11 @@ export function RealReportView({
           </>
         )}
 
-        <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-          {snapshotWatermark}
-        </div>
+        {isExpertView && (
+          <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+            {snapshotWatermark}
+          </div>
+        )}
       </section>
 
       {/* 4 Strictly Real Operational KPI Cards */}
@@ -1014,9 +1055,11 @@ export function RealReportView({
               {formatNumber(realStats.totalInquiries)}
             </div>
           </div>
-          <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-            SRC: {isLiveMode ? 'SUPABASE_TASKS_LEADS' : 'DEMO_LOCAL'}
-          </div>
+          {isExpertView && (
+            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+              SRC: {isLiveMode ? 'SUPABASE_TASKS_LEADS' : 'DEMO_LOCAL'}
+            </div>
+          )}
         </div>
 
         <div className="sp-card flex flex-col justify-between p-5">
@@ -1029,9 +1072,11 @@ export function RealReportView({
               核准率：<span className="mono-metric text-ink">{realStats.approvalRateLabel}</span>
             </div>
           </div>
-          <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-            SRC: APPROVAL_TASKS
-          </div>
+          {isExpertView && (
+            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+              SRC: APPROVAL_TASKS
+            </div>
+          )}
         </div>
 
         <div className="sp-card flex flex-col justify-between p-5">
@@ -1044,9 +1089,11 @@ export function RealReportView({
               平均處理：<span className="mono-metric text-ink">{realStats.avgResponseTimeLabel}</span>
             </div>
           </div>
-          <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-            SRC: APPROVAL_TASKS
-          </div>
+          {isExpertView && (
+            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+              SRC: APPROVAL_TASKS
+            </div>
+          )}
         </div>
 
         <div className="sp-card flex flex-col justify-between p-5">
@@ -1056,9 +1103,11 @@ export function RealReportView({
               {formatNumber(realStats.highIntentCount)}
             </div>
           </div>
-          <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-            SRC: INTENT_RULE_ENGINE
-          </div>
+          {isExpertView && (
+            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+              SRC: INTENT_RULE_ENGINE
+            </div>
+          )}
         </div>
       </section>
 
@@ -1085,15 +1134,17 @@ export function RealReportView({
                 <span className="mono-metric">{realStats.minutesBenchmark}</span> 分鐘 ÷ 60。
               </p>
             </div>
-            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-              EST: TIME_BENCHMARK · 8M/TASK
-            </div>
+            {isExpertView && (
+              <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+                EST: TIME_BENCHMARK · 8M/TASK
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col justify-between rounded-sm border border-hairline bg-surface-1 p-4">
             <div>
               <div className="text-[12px] font-medium text-ink-muted">
-                0 元 Reply 秒回 vs. 付費推播省費試算
+                {isExpertView ? '0 元 Reply 秒回 vs. 付費推播省費試算' : '免費即時回覆預估省費'}
               </div>
               <div className="mono-metric mt-1.5 text-[24px] font-semibold text-ink">
                 {formatNtd(realStats.lineSavingsNtd)}
@@ -1102,9 +1153,11 @@ export function RealReportView({
                 公式：進線 <span className="mono-metric">{realStats.totalInquiries}</span> 筆 × 傳統 2.4 則 Push × NT$0.18。
               </p>
             </div>
-            <div className="sp-watermark mt-3 border-t border-hairline pt-2">
-              EST: REPLY_MODEL · PRE-V2（Make #1 v2 尚未接通，屬基準試算非實收帳單）
-            </div>
+            {isExpertView && (
+              <div className="sp-watermark mt-3 border-t border-hairline pt-2">
+                EST: REPLY_MODEL · PRE-V2（Make #1 v2 尚未接通，屬基準試算非實收帳單）
+              </div>
+            )}
           </div>
         </div>
       </section>

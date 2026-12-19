@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Coins, Save } from 'lucide-react';
+import { useViewMode } from '../../contexts/ViewModeContext';
 import {
   computeUnitEconomics,
   DEFAULT_UNIT_ECONOMICS,
@@ -24,6 +25,7 @@ export function UnitEconomicsCard({
   saveResult = null,
   onSaveUnitEconomics,
 }: UnitEconomicsCardProps) {
+  const { isExpertView } = useViewMode();
   const initial = tenant.unitEconomics ?? {
     ...DEFAULT_UNIT_ECONOMICS,
     avgOrderValue: 0,
@@ -117,9 +119,11 @@ export function UnitEconomicsCard({
             </p>
           </div>
         </div>
-        <span className="mono-metric text-[11px] uppercase tracking-wider text-ink-subtle">
-          {isLiveMode ? 'SRC: TENANTS.UNIT_ECONOMICS' : 'SRC: DEMO_LOCAL'}
-        </span>
+        {isExpertView && (
+          <span className="mono-metric text-[11px] uppercase tracking-wider text-ink-subtle">
+            {isLiveMode ? 'SRC: TENANTS.UNIT_ECONOMICS' : 'SRC: DEMO_LOCAL'}
+          </span>
+        )}
       </div>
 
       <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-4 space-y-4">

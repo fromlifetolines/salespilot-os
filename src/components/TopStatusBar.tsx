@@ -122,16 +122,24 @@ export function TopStatusBar({
         <div
           role="group"
           aria-label="檢視模式切換"
-          className="hidden items-center rounded-sm border border-hairline bg-surface-1 p-0.5 md:inline-flex"
+          className="relative hidden h-[32px] w-[164px] shrink-0 grid-cols-2 items-center rounded-sm border border-hairline bg-surface-2 p-0.5 md:inline-grid"
         >
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc(50%-2px)] rounded-xs bg-[#171717] transition-transform duration-150 ease-out motion-reduce:transition-opacity ${
+              viewMode === 'expert' ? 'translate-x-full' : 'translate-x-0'
+            }`}
+          />
           <button
             type="button"
             aria-pressed={viewMode === 'boss'}
+            aria-label="老闆極簡：只看白話結論與關鍵動作"
+            title="老闆極簡：只看白話結論與關鍵動作"
             onClick={() => setViewMode('boss')}
-            className={`h-[26px] whitespace-nowrap rounded-xs px-2.5 text-[11px] font-medium transition-colors ${
+            className={`relative z-10 h-full whitespace-nowrap rounded-xs px-2 text-[11px] font-medium transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 ${
               viewMode === 'boss'
-                ? 'bg-canvas text-ink ring-1 ring-hairline'
-                : 'text-ink-subtle hover:text-ink'
+                ? 'text-canvas'
+                : 'text-[#52525B] hover:text-ink'
             }`}
           >
             老闆極簡
@@ -139,11 +147,13 @@ export function TopStatusBar({
           <button
             type="button"
             aria-pressed={viewMode === 'expert'}
+            aria-label="專家稽核：展開技術代碼、來源浮水印與查核明細"
+            title="專家稽核：展開技術代碼、來源浮水印與查核明細"
             onClick={() => setViewMode('expert')}
-            className={`h-[26px] whitespace-nowrap rounded-xs px-2.5 text-[11px] font-medium transition-colors ${
+            className={`relative z-10 h-full whitespace-nowrap rounded-xs px-2 text-[11px] font-medium transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 ${
               viewMode === 'expert'
-                ? 'bg-canvas text-ink ring-1 ring-hairline'
-                : 'text-ink-subtle hover:text-ink'
+                ? 'text-canvas'
+                : 'text-[#52525B] hover:text-ink'
             }`}
           >
             專家稽核

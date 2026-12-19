@@ -6,6 +6,7 @@ import {
   Sparkles,
   Unlock,
 } from 'lucide-react';
+import { useViewMode } from '../../contexts/ViewModeContext';
 import type { CompanyBrain, GrowthPhase, Tenant } from '../../types/salespilot';
 
 interface BrainStrategyHeaderProps {
@@ -53,6 +54,7 @@ export function BrainStrategyHeader({
   killSwitchActive,
   onChangePhase,
 }: BrainStrategyHeaderProps) {
+  const { isExpertView } = useViewMode();
   const score = brain.readinessScore;
   const isLow = score < 60;
   const isHigh = score > 80;
@@ -86,13 +88,17 @@ export function BrainStrategyHeader({
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
-                0. COMPANY BRAIN
-              </span>
-              <span className="sp-badge border border-hairline bg-surface-1 text-ink-muted">
-                第 0 層前置核心
-              </span>
-              {brain.lastIngestSource && (
+              {isExpertView && (
+                <>
+                  <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
+                    0. COMPANY BRAIN
+                  </span>
+                  <span className="sp-badge border border-hairline bg-surface-1 text-ink-muted">
+                    第 0 層前置核心
+                  </span>
+                </>
+              )}
+              {isExpertView && brain.lastIngestSource && (
                 <span className="sp-badge border border-hairline bg-canvas text-ink-muted">
                   最新匯入：{brain.lastIngestSource}
                 </span>
@@ -104,11 +110,13 @@ export function BrainStrategyHeader({
               )}
             </div>
 
-            <h1 className="mt-2 text-[24px] font-semibold tracking-[-0.025em] text-ink">
-              企業大腦建檔引擎
+            <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.025em] text-ink">
+              {isExpertView ? '企業大腦建檔引擎' : '企業大腦'}
             </h1>
             <p className="mt-1 text-[14px] text-ink-muted">
-              {tenant.name}（{tenant.industry} · {tenant.city}）— 所有 A01–A05 動作強制引用此結構化知識檔。
+              {isExpertView
+                ? `${tenant.name}（${tenant.industry} · ${tenant.city}）— 所有 A01–A05 動作強制引用此結構化知識檔。`
+                : `${tenant.name}（${tenant.industry}）— 所有 AI 回覆與廣告文案都依此設定產生。`}
             </p>
             <div className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-subtle">
               <Clock className="h-3.5 w-3.5" />
@@ -202,7 +210,7 @@ export function BrainStrategyHeader({
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="mono-metric text-[11px] font-semibold text-ink-subtle">
-                      {item.code}
+                      {isExpertView ? item.code : `階段 ${item.phase}`}
                     </span>
                     <span
                       className={`sp-badge mono-metric ${
@@ -228,22 +236,32 @@ export function BrainStrategyHeader({
                   <div className="mt-1.5 text-[14px] font-semibold text-ink">
                     階段{item.phase === 1 ? '一' : item.phase === 2 ? '二' : '三'}【{item.title}】
                   </div>
-                  <div className="mt-0.5 text-[12px] text-ink-muted">{item.summary}</div>
-
-                  <div className="mt-2.5 flex flex-wrap gap-1">
-                    {item.modules.map((mod) => (
-                      <span
-                        key={mod}
-                        className={`rounded-xs border px-1.5 py-0.5 text-[11px] ${
-                          isUnlocked
-                            ? 'border-hairline bg-canvas text-ink'
-                            : 'border-hairline/70 bg-surface-1 text-ink-subtle'
-                        }`}
-                      >
-                        {mod}
-                      </span>
-                    ))}
+                  <div className="mt-0.5 text-[12px] text-ink-muted">
+                    {isExpertView
+                      ? item.summary
+                      : item.phase === 1
+                        ? '2 分鐘必回＋LINE 接待（免費即時回覆待接通）'
+                        : isUnlocked
+                          ? item.summary
+                          : '尚未開通，切換「專家稽核」查看細項模組'}
                   </div>
+
+                  {isExpertView && (
+                    <div className="mt-2.5 flex flex-wrap gap-1">
+                      {item.modules.map((mod) => (
+                        <span
+                          key={mod}
+                          className={`rounded-xs border px-1.5 py-0.5 text-[11px] ${
+                            isUnlocked
+                              ? 'border-hairline bg-canvas text-ink'
+                              : 'border-hairline/70 bg-surface-1 text-ink-subtle'
+                          }`}
+                        >
+                          {mod}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </button>
               );
             })}

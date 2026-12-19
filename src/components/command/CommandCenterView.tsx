@@ -23,6 +23,7 @@ import {
   Wand2,
   XCircle,
 } from 'lucide-react';
+import { useViewMode } from '../../contexts/ViewModeContext';
 import { evaluateOverdue48hLeads } from '../../services/adDiagnostics';
 import { scanComplianceAndTone } from '../../services/complianceEngine';
 import { auditHeadlineAndCreative } from '../../services/headlineAudit';
@@ -215,6 +216,7 @@ export function CommandCenterView({
   onUpdateApproval,
   onApproveTaskAsync,
 }: CommandCenterViewProps) {
+  const { isExpertView } = useViewMode();
   const { tenant, brain, leads, approvals } = bundle;
 
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? '');
@@ -558,20 +560,22 @@ export function CommandCenterView({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3.5">
         <div>
           <div className="flex items-center gap-2">
-            <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
-              1. COMMAND CENTER
-            </span>
+            {isExpertView && (
+              <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
+                1. COMMAND CENTER
+              </span>
+            )}
             <span className="sp-badge border border-hairline bg-canvas text-ink-muted mono-metric">
-              2 分鐘 SLA 作戰台
+              {isExpertView ? '2 分鐘 SLA 作戰台' : '2 分鐘必回標準'}
             </span>
             {dataMode === 'supabase' && (
               <span className="sp-badge border border-semantic-success/30 bg-semantic-success-bg text-semantic-success mono-metric">
-                Supabase 真實連線
+                {isExpertView ? 'Supabase 真實連線' : '雲端已連線'}
               </span>
             )}
           </div>
           <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.025em] text-ink">
-            三欄業務指揮台
+            {isExpertView ? '三欄業務指揮台' : '業務指揮台'}
           </h1>
         </div>
 
@@ -587,25 +591,27 @@ export function CommandCenterView({
               同步雲端草稿
             </button>
           )}
-          <div className="hidden items-center gap-1.5 rounded-sm border border-hairline bg-canvas px-2.5 py-1.5 text-[11px] text-ink-muted lg:flex mono-metric">
-            <span>快捷鍵：</span>
-            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
-              A
-            </kbd>
-            <span>批准</span>
-            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
-              E
-            </kbd>
-            <span>編輯</span>
-            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
-              X
-            </kbd>
-            <span>駁回</span>
-            <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
-              H
-            </kbd>
-            <span>轉真人</span>
-          </div>
+          {isExpertView && (
+            <div className="hidden items-center gap-1.5 rounded-sm border border-hairline bg-canvas px-2.5 py-1.5 text-[11px] text-ink-muted lg:flex mono-metric">
+              <span>快捷鍵：</span>
+              <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+                A
+              </kbd>
+              <span>批准</span>
+              <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+                E
+              </kbd>
+              <span>編輯</span>
+              <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+                X
+              </kbd>
+              <span>駁回</span>
+              <kbd className="rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-ink">
+                H
+              </kbd>
+              <span>轉真人</span>
+            </div>
+          )}
 
           <button
             type="button"
@@ -1372,11 +1378,13 @@ export function CommandCenterView({
               <div className="rounded-md border border-hairline bg-surface-1 p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold text-ink">
-                    真實成交閉環回寫
+                    {isExpertView ? '真實成交閉環回寫' : '成交狀態紀錄'}
                   </span>
-                  <span className="sp-watermark">
-                    {dataMode === 'supabase' ? 'LEADS.DEAL_*' : 'DEMO_LOCAL'}
-                  </span>
+                  {isExpertView && (
+                    <span className="sp-watermark">
+                      {dataMode === 'supabase' ? 'LEADS.DEAL_*' : 'DEMO_LOCAL'}
+                    </span>
+                  )}
                 </div>
 
                 <div>
@@ -1395,9 +1403,9 @@ export function CommandCenterView({
                     }}
                     className="min-h-[44px] w-full rounded-sm border border-hairline-strong bg-canvas px-2.5 text-[16px] text-ink md:min-h-[34px] md:text-[12px]"
                   >
-                    <option value="open">洽談中（open）</option>
-                    <option value="won">已成交（won）</option>
-                    <option value="lost">未成交（lost）</option>
+                    <option value="open">{isExpertView ? '洽談中（open）' : '洽談中'}</option>
+                    <option value="won">{isExpertView ? '已成交（won）' : '已成交'}</option>
+                    <option value="lost">{isExpertView ? '未成交（lost）' : '未成交'}</option>
                   </select>
                 </div>
 
@@ -1406,7 +1414,9 @@ export function CommandCenterView({
                     htmlFor="lead-deal-value"
                     className="mb-1 block text-[11px] font-medium text-ink-muted"
                   >
-                    實際成交金額（{tenant.unitEconomics?.currency ?? 'TWD'}，&gt;= 0）
+                    {isExpertView
+                      ? `實際成交金額（${tenant.unitEconomics?.currency ?? 'TWD'}，>= 0）`
+                      : '實際成交金額'}
                   </label>
                   <input
                     id="lead-deal-value"
@@ -1491,10 +1501,17 @@ export function CommandCenterView({
                   <div className="flex items-center justify-between gap-3 rounded-xs bg-canvas px-2.5 py-1.5">
                     <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ink-muted">
                       <MessageSquare className="h-3 w-3 shrink-0" />
-                      LINE User ID
+                      {isExpertView ? 'LINE User ID' : 'LINE 帳號'}
                     </span>
-                    <span className="mono-metric min-w-0 truncate text-[11px] text-ink" title={activeLead.lineUserId ?? undefined}>
-                      {activeLead.lineUserId ?? '尚未綁定'}
+                    <span
+                      className="mono-metric min-w-0 truncate text-[11px] text-ink"
+                      title={isExpertView ? activeLead.lineUserId ?? undefined : undefined}
+                    >
+                      {isExpertView
+                        ? activeLead.lineUserId ?? '尚未綁定'
+                        : activeLead.lineUserId
+                          ? '已綁定 LINE'
+                          : '尚未綁定'}
                     </span>
                   </div>
 
@@ -1504,9 +1521,19 @@ export function CommandCenterView({
                       Email
                     </span>
                     <span className="mono-metric min-w-0 truncate text-[11px] text-ink" title={activeLead.email ?? undefined}>
-                      {activeLead.email ?? '尚未填寫'}
+                      {isExpertView
+                        ? activeLead.email ?? '尚未填寫'
+                        : activeLead.email
+                          ? '已填寫'
+                          : '尚未填寫'}
                     </span>
                   </div>
+
+                  {isExpertView && (
+                    <div className="sp-watermark rounded-xs bg-canvas px-2.5 py-1.5">
+                      ATTR_SLOTS: utm_* / gclid / fbclid（Phase 5 預留）
+                    </div>
+                  )}
                 </div>
 
                 {dataMode !== 'supabase' &&

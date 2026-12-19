@@ -1,5 +1,4 @@
 import {
-  getStatusDotColor,
   getStatusLabelZh,
   type PreFlightLightItem,
 } from '../../services/healthAudit';
@@ -9,13 +8,41 @@ interface PreFlightStripProps {
   onJumpToTracking?: () => void;
 }
 
+function getBadgeStyle(status: PreFlightLightItem['status']): {
+  dot: string;
+  pill: string;
+} {
+  switch (status) {
+    case 'pass':
+      return {
+        dot: '#16A34A',
+        pill: 'border-[#16A34A]/35 bg-[#F0FDF4] text-[#15803D]',
+      };
+    case 'fail':
+      return {
+        dot: '#DC2626',
+        pill: 'border-[#DC2626]/35 bg-[#FEF2F2] text-[#B91C1C]',
+      };
+    case 'warn':
+      return {
+        dot: '#D97706',
+        pill: 'border-[#D97706]/35 bg-[#FFFBEB] text-[#B45309]',
+      };
+    default:
+      return {
+        dot: '#52525B',
+        pill: 'border-[#D4D4D8] bg-[#F4F4F5] text-[#3F3F46]',
+      };
+  }
+}
+
 export function PreFlightStrip({ lights, onJumpToTracking }: PreFlightStripProps) {
   return (
     <section
       aria-label="起飛前 5 燈檢查條"
       className="sp-card px-4 py-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-hairline">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
         <span className="text-[12px] font-semibold text-ink">
           起飛前 5 燈檢查閘門
         </span>
@@ -25,34 +52,39 @@ export function PreFlightStrip({ lights, onJumpToTracking }: PreFlightStripProps
             onClick={onJumpToTracking}
             className="text-[11px] font-medium text-ink-muted hover:text-ink hover:underline"
           >
-            前往追蹤體檢
+            前往檢核明細
           </button>
         )}
       </div>
 
-      <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        {lights.map((light) => (
-          <div
-            key={light.id}
-            className="rounded-sm border border-hairline bg-surface-1 px-3 py-2"
-          >
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-ink">
+      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        {lights.map((light) => {
+          const style = getBadgeStyle(light.status);
+          return (
+            <div
+              key={light.id}
+              className="rounded-sm border border-hairline bg-surface-1 px-3 py-2.5"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="min-w-0 truncate text-[12px] font-semibold text-ink">
+                  {light.label}
+                </span>
                 <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: getStatusDotColor(light.status) }}
-                />
-                <span className="truncate">{light.label}</span>
-              </span>
-              <span className="mono-metric shrink-0 text-[10px] text-ink-subtle">
-                {getStatusLabelZh(light.status)}
-              </span>
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap ${style.pill}`}
+                >
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: style.dot }}
+                  />
+                  {getStatusLabelZh(light.status)}
+                </span>
+              </div>
+              <div className="mt-1.5 truncate text-[11px] text-ink-muted">
+                {light.summary}
+              </div>
             </div>
-            <div className="mt-1 truncate text-[11px] text-ink-muted">
-              {light.summary}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

@@ -10,6 +10,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
+import { useViewMode } from '../../contexts/ViewModeContext';
 import { getIndustryTemplate } from '../../data/industryTemplates';
 import {
   AD_GOAL_LABELS,
@@ -47,6 +48,7 @@ export function AdArsenalView({
   onSaveCampaign,
   onDeleteCampaign,
 }: AdArsenalViewProps) {
+  const { isExpertView } = useViewMode();
   const { tenant, brain } = bundle;
   const savedCampaigns = bundle.adCampaigns ?? [];
   const hasEdgeInvoker = Boolean(isLiveMode && onInvokeEdgeFunction);
@@ -182,34 +184,42 @@ export function AdArsenalView({
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
-              2. AD ARSENAL
-            </span>
-            <span className="sp-badge border border-hairline bg-canvas text-ink-muted mono-metric">
-              Meta Andromeda 反重複 3 切角
-            </span>
+            {isExpertView && (
+              <>
+                <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
+                  2. AD ARSENAL
+                </span>
+                <span className="sp-badge border border-hairline bg-canvas text-ink-muted mono-metric">
+                  Meta Andromeda 反重複 3 切角
+                </span>
+              </>
+            )}
           </div>
           <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.025em] text-ink">
             廣告彈藥庫
           </h1>
           <p className="mt-1 text-[13px] text-ink-muted">
-            自動讀取「{tenant.name}」的企業大腦與禁語黑名單（{brain.brandVoice.forbiddenWords.length} 個），強制產出 3 組結構截然不同的廣告文案。
+            {isExpertView
+              ? `自動讀取「${tenant.name}」的企業大腦與禁語黑名單（${brain.brandVoice.forbiddenWords.length} 個），強制產出 3 組結構截然不同的廣告文案。`
+              : `依「${tenant.name}」的品牌資料與禁語規則，一次產出 3 組不同說法的廣告文案。`}
           </p>
         </div>
 
-        <span
-          className={`sp-badge border mono-metric ${
-            engineMode === 'supabase_gemini'
-              ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
-              : 'border-hairline bg-surface-1 text-ink-muted'
-          }`}
-        >
-          {engineMode === 'supabase_gemini'
-            ? 'Supabase Edge · Gemini 3.5'
-            : engineMode === 'make_gemini'
-              ? 'Make #3 · Gemini 備援'
-              : '快速結構模式（無私鑰直連）'}
-        </span>
+        {isExpertView && (
+          <span
+            className={`sp-badge border mono-metric ${
+              engineMode === 'supabase_gemini'
+                ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                : 'border-hairline bg-surface-1 text-ink-muted'
+            }`}
+          >
+            {engineMode === 'supabase_gemini'
+              ? 'Supabase Edge · Gemini 3.5'
+              : engineMode === 'make_gemini'
+                ? 'Make #3 · Gemini 備援'
+                : '快速結構模式（無私鑰直連）'}
+          </span>
+        )}
       </div>
 
       {/* Left Config + Right 3-Angle Output Split */}
@@ -244,9 +254,11 @@ export function AdArsenalView({
                     }`}
                   >
                     <span>{AD_PLATFORM_META[p].label}</span>
-                    <span className="mono-metric text-[11px] opacity-80">
-                      主標 &lt;= {AD_PLATFORM_META[p].headlineMaxChars} 字
-                    </span>
+                    {isExpertView && (
+                      <span className="mono-metric text-[11px] opacity-80">
+                        主標 &lt;= {AD_PLATFORM_META[p].headlineMaxChars} 字
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -361,26 +373,28 @@ export function AdArsenalView({
                     左側輸入 1 句推廣主打並點擊生成後，此區將產出 3 張可複製、可驗合規的廣告預覽卡。
                   </p>
                 </div>
-                <span className="sp-watermark">ANDROMEDA 3-ANGLE</span>
+                {isExpertView && (
+                  <span className="sp-watermark">ANDROMEDA 3-ANGLE</span>
+                )}
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
                 {[
                   {
                     code: 'ANGLE A',
-                    title: '切角 A · 痛點直擊',
+                    title: isExpertView ? '切角 A · 痛點直擊' : '說法一｜痛點直擊',
                     desc: '直接點出客戶目前最常卡關的問題，搭配具體改善方向。',
                     sample: '標題／痛點開場／單一行動呼籲',
                   },
                   {
                     code: 'ANGLE B',
-                    title: '切角 B · 反常識破框',
+                    title: isExpertView ? '切角 B · 反常識破框' : '說法二｜打破誤區',
                     desc: '拆解常見誤區或低效做法，建立專業對比吸引點擊。',
                     sample: '反問標題／誤區對比／差異說明',
                   },
                   {
                     code: 'ANGLE C',
-                    title: '切角 C · 情境見證',
+                    title: isExpertView ? '切角 C · 情境見證' : '說法三｜真實情境',
                     desc: '用真實交付場景與流程透明度降低陌生客防備心。',
                     sample: '情境描述／關鍵步驟／風險承諾',
                   },
@@ -390,8 +404,10 @@ export function AdArsenalView({
                     className="flex min-h-[240px] flex-col justify-between rounded-sm border border-dashed border-hairline-strong bg-surface-1 p-4"
                   >
                     <div>
-                      <span className="sp-watermark">{slot.code}</span>
-                      <h3 className="mt-2 text-[14px] font-semibold text-ink">
+                      {isExpertView && (
+                        <span className="sp-watermark">{slot.code}</span>
+                      )}
+                      <h3 className="mt-1 text-[14px] font-semibold text-ink">
                         {slot.title}
                       </h3>
                       <p className="mt-1.5 text-[12px] leading-relaxed text-ink-muted">

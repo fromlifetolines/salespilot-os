@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Cloud, Plus, Save, ShieldAlert, X } from 'lucide-react';
+import { useViewMode } from '../../contexts/ViewModeContext';
 import {
   DEFAULT_LIVE_FORBIDDEN_WORDS,
   type LiveDispatchResult,
@@ -22,6 +23,7 @@ export function LiveBrainEditorCard({
   saveResult,
   onSaveToCloud,
 }: LiveBrainEditorCardProps) {
+  const { isExpertView } = useViewMode();
   const [companyName, setCompanyName] = useState(tenant.name);
   const [positioning, setPositioning] = useState(brain.positioning);
   const [summary, setSummary] = useState(brain.summary);
@@ -93,20 +95,26 @@ export function LiveBrainEditorCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="sp-badge border border-semantic-success/30 bg-semantic-success-bg text-semantic-success mono-metric">
-              <Cloud className="h-3 w-3" />
-              Supabase tenants 即時讀寫
-            </span>
-            <span className="mono-metric text-[11px] text-ink-subtle">
-              tenant_key = {tenant.tenantKey ?? tenant.id}
-            </span>
-          </div>
-          <h2 className="mt-2 text-[18px] font-semibold text-ink">
-            雲端企業大腦核心設定（供 Make #1 即時讀取）
+          {isExpertView && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="sp-badge border border-semantic-success/30 bg-semantic-success-bg text-semantic-success mono-metric">
+                <Cloud className="h-3 w-3" />
+                Supabase tenants 即時讀寫
+              </span>
+              <span className="mono-metric text-[11px] text-ink-subtle">
+                tenant_key = {tenant.tenantKey ?? tenant.id}
+              </span>
+            </div>
+          )}
+          <h2 className="mt-1 text-[18px] font-semibold text-ink">
+            {isExpertView
+              ? '雲端企業大腦核心設定（供 Make #1 即時讀取）'
+              : '雲端企業大腦設定（AI 角色定位）'}
           </h2>
           <p className="mt-1 text-[13px] text-ink-muted">
-            修改後直接寫入 Supabase 資料庫，下一次客戶從 LINE 進線時 Gemini 會立即依據此內容撰寫草稿並遵守禁語黑名單。
+            {isExpertView
+              ? '修改後直接寫入 Supabase 資料庫，下一次客戶從 LINE 進線時 Gemini 會立即依據此內容撰寫草稿並遵守禁語黑名單。'
+              : '儲存後，下一次客戶傳訊時 AI 就會用這份介紹、報價原則與禁語規範來寫草稿。'}
           </p>
         </div>
       </div>

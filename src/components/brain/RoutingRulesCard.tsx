@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Route, Save, ShieldAlert } from 'lucide-react';
+import { useViewMode } from '../../contexts/ViewModeContext';
 import {
   DEFAULT_ROUTING_CONFIG,
   type LiveDispatchResult,
@@ -54,6 +55,7 @@ export function RoutingRulesCard({
   saveResult,
   onSaveRouting,
 }: RoutingRulesCardProps) {
+  const { isExpertView } = useViewMode();
   const initialConfig = tenant.routingConfig ?? DEFAULT_ROUTING_CONFIG;
 
   const [enableZeroCostReply, setEnableZeroCostReply] = useState<boolean>(
@@ -91,17 +93,21 @@ export function RoutingRulesCard({
     <section aria-label="省錢分流與篩客規則" className="sp-card p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
         <div>
-          <div className="flex items-center gap-2">
-            <Route className="h-4 w-4 text-accent-action" />
-            <span className="mono-metric text-[11px] font-semibold text-ink-subtle">
-              SMART ROUTING &amp; SAFETY
-            </span>
-          </div>
+          {isExpertView && (
+            <div className="flex items-center gap-2">
+              <Route className="h-4 w-4 text-accent-action" />
+              <span className="mono-metric text-[11px] font-semibold text-ink-subtle">
+                SMART ROUTING &amp; SAFETY
+              </span>
+            </div>
+          )}
           <h2 className="mt-1 text-[17px] font-semibold text-ink">
             省錢分流與自動篩客規則
           </h2>
           <p className="mt-0.5 text-[13px] text-ink-muted">
-            控制一般常見問題是否直接走 0 元 LINE Reply API 秒回，以及哪些高價值／高風險情境必須攔截進人工審批。
+            {isExpertView
+              ? '控制一般常見問題是否直接走 0 元 LINE Reply API 秒回，以及哪些高價值／高風險情境必須攔截進人工審批。'
+              : '設定哪些問題由 AI 直接免費回覆，哪些重要詢價要先給您看過再發送。'}
           </p>
         </div>
       </div>
@@ -111,10 +117,14 @@ export function RoutingRulesCard({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-surface-1 p-4">
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-semibold text-ink">
-              一般常見問題啟用 0 元 Reply API 秒回（省 80% 推播費）
+              {isExpertView
+                ? '一般常見問題啟用 0 元 Reply API 秒回（省 80% 推播費）'
+                : '一般常見問題：免費即時回覆（省 80% 推播費）'}
             </div>
             <p className="mt-1 text-[12px] text-ink-muted">
-              未命中下方攔截條件的基礎問答（如營業時間、地址、標準介紹）於 30 秒內走免費 Reply Token 回覆，大幅省下 LINE Push 額度。
+              {isExpertView
+                ? '未命中下方攔截條件的基礎問答（如營業時間、地址、標準介紹）於 30 秒內走免費 Reply Token 回覆，大幅省下 LINE Push 額度。'
+                : '營業時間、地址、基本介紹等簡單問題，可直接免費回覆，不扣群發額度。'}
             </p>
           </div>
           <button
@@ -152,10 +162,14 @@ export function RoutingRulesCard({
                 localKillSwitch ? 'text-semantic-error' : 'text-ink'
               }`}
             >
-              緊急暫停所有對外自動回覆（Kill Switch）
+              {isExpertView
+                ? '緊急暫停所有對外自動回覆（Kill Switch）'
+                : '緊急暫停所有對外回覆'}
             </div>
             <p className="mt-1 text-[12px] text-ink-muted">
-              開啟並儲存後，Make #1 將暫停自動產稿與發送，業務指揮台的「批准並發送 LINE」亦會同步鎖定，確保零誤發。
+              {isExpertView
+                ? '開啟並儲存後，Make #1 將暫停自動產稿與發送，業務指揮台的「批准並發送 LINE」亦會同步鎖定，確保零誤發。'
+                : '開啟並儲存後，所有對外 LINE 發送會立即停止，避免臨時狀況誤發訊息。'}
             </p>
           </div>
           <button
@@ -232,9 +246,13 @@ export function RoutingRulesCard({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-4">
           <span className="text-[12px] text-ink-subtle">
-            {isLiveMode
-              ? '儲存後將寫入 Supabase tenants.routing_config 與 kill_switch。'
-              : 'DEMO 模式下儲存於本機暫存，登入 LIVE 後即同步至 Supabase。'}
+            {isExpertView
+              ? isLiveMode
+                ? '儲存後將寫入 Supabase tenants.routing_config 與 kill_switch。'
+                : 'DEMO 模式下儲存於本機暫存，登入 LIVE 後即同步至 Supabase。'
+              : isLiveMode
+                ? '儲存後會立即同步至雲端生效。'
+                : '目前為示範模式，變更僅存於本機。'}
           </span>
           <button
             type="button"

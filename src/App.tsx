@@ -801,14 +801,21 @@ export function App() {
         <div
           role="group"
           aria-label="行動版檢視模式切換"
-          className="inline-flex shrink-0 items-center rounded-sm border border-hairline bg-canvas p-0.5"
+          className="relative inline-grid h-[30px] w-[144px] shrink-0 grid-cols-2 items-center rounded-sm border border-hairline bg-surface-2 p-0.5"
         >
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc(50%-2px)] rounded-xs bg-[#171717] transition-transform duration-150 ease-out motion-reduce:transition-opacity ${
+              viewMode === 'expert' ? 'translate-x-full' : 'translate-x-0'
+            }`}
+          />
           <button
             type="button"
             aria-pressed={viewMode === 'boss'}
+            aria-label="老闆極簡：只看白話結論與關鍵動作"
             onClick={() => setViewMode('boss')}
-            className={`h-[26px] whitespace-nowrap rounded-xs px-2 text-[11px] font-medium ${
-              viewMode === 'boss' ? 'bg-surface-2 text-ink' : 'text-ink-subtle'
+            className={`relative z-10 h-full whitespace-nowrap rounded-xs px-2 text-[11px] font-medium active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 ${
+              viewMode === 'boss' ? 'text-canvas' : 'text-[#52525B]'
             }`}
           >
             老闆極簡
@@ -816,15 +823,35 @@ export function App() {
           <button
             type="button"
             aria-pressed={viewMode === 'expert'}
+            aria-label="專家稽核：展開技術代碼、來源浮水印與查核明細"
             onClick={() => setViewMode('expert')}
-            className={`h-[26px] whitespace-nowrap rounded-xs px-2 text-[11px] font-medium ${
-              viewMode === 'expert' ? 'bg-surface-2 text-ink' : 'text-ink-subtle'
+            className={`relative z-10 h-full whitespace-nowrap rounded-xs px-2 text-[11px] font-medium active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 ${
+              viewMode === 'expert' ? 'text-canvas' : 'text-[#52525B]'
             }`}
           >
             專家稽核
           </button>
         </div>
       </div>
+
+      {/* Expert Audit Active Mode Indicator Bar */}
+      {viewMode === 'expert' && (
+        <div
+          role="status"
+          className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline-strong bg-[#171717] px-3 py-1.5 text-[11px] text-canvas sm:px-4"
+        >
+          <span className="mono-metric min-w-0 truncate">
+            專家稽核模式已啟用｜已展開技術代碼、資料來源浮水印、原始 ID 與查核明細
+          </span>
+          <button
+            type="button"
+            onClick={() => setViewMode('boss')}
+            className="shrink-0 whitespace-nowrap rounded-xs border border-canvas/30 bg-transparent px-2 py-0.5 text-[11px] font-medium text-canvas transition-colors hover:bg-canvas hover:text-[#171717] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-canvas"
+          >
+            切回老闆極簡
+          </button>
+        </div>
+      )}
 
       {/* Collapsible 4-Step Guide Bar */}
       <OnboardingGuideBar
