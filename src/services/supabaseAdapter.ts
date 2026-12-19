@@ -3,6 +3,7 @@ import { createInitialMockState } from '../data/mockTenants';
 import { DEFAULT_UNIT_ECONOMICS } from './adDiagnostics';
 import { normalizeBrandKit, sanitizeLogoDataUrl } from './brandKit';
 import { scanComplianceAndTone } from './complianceEngine';
+import { mergeTrackingConfig } from './trackingHealth';
 import type {
   AdAngleType,
   AdCampaignItem,
@@ -30,6 +31,7 @@ import type {
   SalesPilotStoreState,
   SeoProfile,
   TenantWorkspaceBundle,
+  TrackingConfig,
   UnitEconomics,
 } from '../types/salespilot';
 
@@ -1767,6 +1769,100 @@ export class SupabaseLiveClient {
       return {
         ok: false,
         message: '儲存培育與分眾藍圖失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
+  /**
+   * Native PostgREST fetch (`limit=1`, default JSON array response).
+   * Returns `null` safely when 0 rows exist (avoids HTTP 406 / PGRST116).
+   * Project does NOT install `@supabase/supabase-js`.
+   */
+  async fetchTrackingConfig(
+    tenantKey: string,
+  ): Promise<{ ok: boolean; config: TrackingConfig | null; error?: string; httpStatus?: number }> {
+    const endpoint = `${this.config.url}/rest/v1/tenant_tracking_configs?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}&select=tenant_key,identifiers,health_checks,updated_at&limit=1`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: this.headers,
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          config: null,
+          httpStatus: res.status,
+          error: `讀取追蹤與歸因健檢失敗（${res.status}：${
+            errText || res.statusText
+          }），若尚未建立資料表，請先至 Supabase SQL Editor 執行 docs/wave4-migration.sql。`,
+        };
+      }
+      const rows = (await res.json().catch(() => [])) as unknown;
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return { ok: true, config: null, httpStatus: res.status };
+      }
+      const r = rows[0] as JsonRecord;
+      const toObj = (val: unknown): Record<string, unknown> =>
+        val && typeof val === 'object' && !Array.isArray(val)
+          ? (val as Record<string, unknown>)
+          : {};
+      return {
+        ok: true,
+        httpStatus: res.status,
+        config: mergeTrackingConfig(asString(r.tenant_key) || tenantKey, {
+          identifiers: toObj(r.identifiers) as Partial<TrackingConfig['identifiers']>,
+          healthChecks: toObj(r.health_checks) as TrackingConfig['healthChecks'],
+          updatedAt: asString(r.updated_at) || undefined,
+        }),
+      };
+    } catch {
+      return {
+        ok: false,
+        config: null,
+        error: '讀取追蹤與歸因健檢失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
+      };
+    }
+  }
+
+  async saveTrackingConfig(config: TrackingConfig): Promise<LiveDispatchResult> {
+    const endpoint = `${this.config.url}/rest/v1/tenant_tracking_configs?on_conflict=tenant_key`;
+    const nowIso = new Date().toISOString();
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          tenant_key: config.tenantKey,
+          identifiers: config.identifiers,
+          health_checks: config.healthChecks,
+          updated_at: nowIso,
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `儲存追蹤與歸因健檢失敗（${res.status}：${
+            errText || res.statusText
+          }），請確認已執行 docs/wave4-migration.sql 且目前帳號具此租戶權限。`,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已將公開識別碼與人工健檢進度儲存至 Supabase 雲端。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '儲存追蹤與歸因健檢失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
       };
     }
   }

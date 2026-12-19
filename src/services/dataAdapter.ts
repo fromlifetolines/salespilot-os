@@ -4,6 +4,10 @@ import {
   loadDemoLifecycleConfig,
   saveDemoLifecycleConfig,
 } from './lifecycle';
+import {
+  loadDemoTrackingConfig,
+  saveDemoTrackingConfig,
+} from './trackingHealth';
 import { DEFAULT_ROUTING_CONFIG } from './supabaseAdapter';
 import type {
   AdCampaignItem,
@@ -26,6 +30,7 @@ import type {
   SeoProfile,
   Tenant,
   TenantWorkspaceBundle,
+  TrackingConfig,
   UnitEconomics,
 } from '../types/salespilot';
 
@@ -117,6 +122,8 @@ export interface SalesPilotDataAdapter {
   saveBrandLogo(tenantId: string, asset: BrandLogoAsset | null): SalesPilotStoreState;
   fetchLifecycleConfig(tenantKey: string): LifecycleConfig;
   saveLifecycleConfig(config: LifecycleConfig): LifecycleConfig;
+  fetchTrackingConfig(tenantKey: string): TrackingConfig;
+  saveTrackingConfig(config: TrackingConfig): TrackingConfig;
   addAdCampaign(
     tenantId: string,
     item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
@@ -601,6 +608,14 @@ export class MockAdapter implements SalesPilotDataAdapter {
 
   saveLifecycleConfig(config: LifecycleConfig): LifecycleConfig {
     return saveDemoLifecycleConfig(config);
+  }
+
+  fetchTrackingConfig(tenantKey: string): TrackingConfig {
+    return loadDemoTrackingConfig(tenantKey);
+  }
+
+  saveTrackingConfig(config: TrackingConfig): TrackingConfig {
+    return saveDemoTrackingConfig(config);
   }
 
   addAdCampaign(

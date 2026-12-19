@@ -457,6 +457,28 @@ export interface LifecycleConfig {
   updatedAt?: string;
 }
 
+export type TrackingHealthStatus = 'pending' | 'passed' | 'failed';
+
+export interface TrackingIdentifiers {
+  ga4_measurement_id: string;
+  gtm_container_id: string;
+  meta_pixel_id: string;
+  google_ads_conversion_id: string;
+}
+
+export interface TrackingHealthCheckRecord {
+  status: TrackingHealthStatus;
+  measuredValue: string;
+  checkedAt: string;
+}
+
+export interface TrackingConfig {
+  tenantKey: string;
+  identifiers: TrackingIdentifiers;
+  healthChecks: Record<string, TrackingHealthCheckRecord>;
+  updatedAt?: string;
+}
+
 export interface TenantWorkspaceBundle {
   tenant: Tenant;
   brain: CompanyBrain;

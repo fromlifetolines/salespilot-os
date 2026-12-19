@@ -35,6 +35,10 @@ metadata:
   3. **培育藍圖誠實邊界契約**：尚未接通 Email／LINE 排程寄送前，所有培育序列須明確標註「劇本藍圖與 SOP 規劃（尚未自動寄送）」。
   4. `public.tenant_lifecycle_configs` 由網頁端擁有；Make #1 後續任何操作**禁止覆蓋或依賴此表**。
   5. **零醫美 Fallback 契約**：LIVE 模式讀取 `company_brain` 時，若 `pricing_rules`、`positioning`、`summary`、`tone` 為空，資料層一律回傳空字串 `''`，嚴禁套用 DEMO 範例租戶字串；提示語僅限 UI `placeholder` 顯示。
+- **波次 4 追蹤公開識別碼與健檢誠實契約**：
+  1. **公開識別碼與密鑰分離契約**：前端與 `public.tenant_tracking_configs` **嚴禁儲存** Meta CAPI Access Token、Google Ads Developer Token、OAuth Refresh Token 或 App Secret（未來接通 API 一律由 Make.com / Edge Function Secrets 持有）。
+  2. **追蹤狀態誠實邊界契約**：未接通真實平台 API 前，禁止自動將 EMQ、去重率或回傳延遲顯示為綠色已達標假數字；預設一律為 `pending`（待實測），手動切為 `passed` 或 `failed` 時必須附註量測值／查核備註與查核日期。
+  3. `public.tenant_tracking_configs` 由網頁端擁有；Make #1 後續任何操作**禁止覆蓋或依賴此表**。
 
 ## 2. 既定技術分工（不可任意推翻）
 - **前端介面（GitHub Pages 靜態 SPA）**：React + TypeScript + Vite + Tailwind CSS v3.4，採 Hash 路由（`#/brain`、`#/command`、`#/ads`、`#/reports`、`#/admin`）。

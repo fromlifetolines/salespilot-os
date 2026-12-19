@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
@@ -41,12 +41,17 @@ import type {
   AuditChecksMap,
   AuditSnapshot,
   TenantWorkspaceBundle,
+  TrackingConfig,
 } from '../../types/salespilot';
 import { triggerBlobDownload } from '../../utils/brainExport';
 import { formatNtd, formatNumber } from '../../utils/format';
 import { AccountHealthPanel } from './AccountHealthPanel';
 import { PreFlightStrip } from './PreFlightStrip';
 import { TrackingAuditPanel } from './TrackingAuditPanel';
+
+const TrackingHealthTab = lazy(() =>
+  import('./TrackingHealthTab').then((m) => ({ default: m.TrackingHealthTab })),
+);
 
 interface RealReportViewProps {
   bundle: TenantWorkspaceBundle;
@@ -61,6 +66,10 @@ interface RealReportViewProps {
   onCreateAuditSnapshot?: (
     snapshot: Omit<AuditSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
   ) => Promise<LiveDispatchResult>;
+  onLoadTrackingConfig?: (
+    tenantKey: string,
+  ) => Promise<{ ok: boolean; config: TrackingConfig | null; error?: string }>;
+  onSaveTrackingConfig?: (config: TrackingConfig) => Promise<LiveDispatchResult>;
 }
 
 function formatDurationMs(ms: number): string {
@@ -90,15 +99,17 @@ export function RealReportView({
   onSaveAdSnapshot,
   onSaveAuditChecks,
   onCreateAuditSnapshot,
+  onLoadTrackingConfig,
+  onSaveTrackingConfig,
 }: RealReportViewProps) {
   const { isExpertView, setViewMode } = useViewMode();
   const { tenant, brain, leads, approvals } = bundle;
   const snapshots = bundle.adSnapshots ?? [];
   const auditSnapshots = bundle.auditSnapshots ?? [];
   const adCampaigns = bundle.adCampaigns ?? [];
-  const [activeSubTab, setActiveSubTab] = useState<'ledger' | 'tracking' | 'health'>(
-    'ledger',
-  );
+  const [activeSubTab, setActiveSubTab] = useState<
+    'ledger' | 'tracking_health' | 'tracking' | 'health'
+  >('ledger');
   const unitEconomics = tenant.unitEconomics ?? DEFAULT_UNIT_ECONOMICS;
   const ueDerived = useMemo(() => computeUnitEconomics(unitEconomics), [unitEconomics]);
   const currency = ueDerived.currency;
@@ -501,45 +512,79 @@ export function RealReportView({
         </div>
       )}
 
-      {/* Wave 1: 3 Clean Subtabs (Expert mode shows full engineering tables; Boss mode stays focused) */}
-      {isExpertView ? (
-        <nav
-          aria-label="戰報與體檢子分頁"
-          className="no-print flex items-center gap-4 overflow-x-auto border-b border-hairline"
+      {/* Subtab Bar: 2 primary tabs always visible (Boss: 2 clean tabs; Expert: keeps Wave 1 score tabs) */}
+      <nav
+        aria-label="戰報與體檢子分頁"
+        className="no-print flex items-center gap-5 overflow-x-auto border-b border-hairline"
+      >
+        {(isExpertView
+          ? [
+              { id: 'ledger', label: '雙軌對帳與 CSV' },
+              { id: 'tracking_health', label: '追蹤與歸因健檢' },
+              { id: 'tracking', label: '8 項門檻評分' },
+              { id: 'health', label: '帳號健康評分' },
+            ]
+          : [
+              { id: 'ledger', label: '雙軌對帳與 CSV' },
+              { id: 'tracking_health', label: '追蹤與歸因健檢' },
+            ]
+        ).map((tab) => {
+          const active = activeSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() =>
+                setActiveSubTab(
+                  tab.id as 'ledger' | 'tracking_health' | 'tracking' | 'health',
+                )
+              }
+              className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors md:min-h-[38px] ${
+                active
+                  ? 'border-primary text-ink'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {activeSubTab === 'tracking_health' && (
+        <Suspense
+          fallback={
+            <div className="space-y-3" aria-busy="true" aria-label="載入追蹤與歸因健檢">
+              <div className="h-28 animate-pulse rounded-md border border-hairline bg-surface-2" />
+              <div className="h-56 animate-pulse rounded-md border border-hairline bg-surface-2" />
+            </div>
+          }
         >
-          {[
-            { id: 'ledger', label: '雙軌對帳與 CSV' },
-            { id: 'tracking', label: '追蹤與歸因體檢' },
-            { id: 'health', label: '帳號健康評分' },
-          ].map((tab) => {
-            const active = activeSubTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveSubTab(tab.id as 'ledger' | 'tracking' | 'health')}
-                className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors md:min-h-[38px] ${
-                  active
-                    ? 'border-primary text-ink'
-                    : 'border-transparent text-ink-muted hover:text-ink'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
-      ) : (
+          <TrackingHealthTab
+            tenant={tenant}
+            isLiveMode={isLiveMode}
+            loadConfig={
+              onLoadTrackingConfig ?? (async () => ({ ok: true, config: null }))
+            }
+            saveConfig={
+              onSaveTrackingConfig ??
+              (async () => ({ ok: true, message: '已於本機更新追蹤健檢設定。' }))
+            }
+          />
+        </Suspense>
+      )}
+
+      {!isExpertView && activeSubTab === 'ledger' && (
         <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-sm border border-hairline bg-canvas px-4 py-2.5 text-[12px]">
           <span className="text-ink-muted">
-            目前為老闆極簡總覽，已收合追蹤門檻明細、權重表與資料來源浮水印。
+            目前為老闆極簡總覽，已收合資料來源浮水印與工程明細。
           </span>
           <button
             type="button"
             onClick={() => {
               setViewMode('expert');
-              setActiveSubTab('tracking');
+              setActiveSubTab('tracking_health');
             }}
             className="sp-btn-secondary min-h-[36px] px-3 text-[12px]"
           >
@@ -580,7 +625,8 @@ export function RealReportView({
         />
       )}
 
-      <div className={!isExpertView || activeSubTab === 'ledger' ? 'space-y-6' : 'hidden print:block print:space-y-6'}>
+      {/* Keep Tab A mounted to preserve uploaded CSV state across subtab switches; @media print prints ONLY active tab */}
+      <div className={activeSubTab === 'ledger' ? 'space-y-6' : 'hidden'}>
       {/* Wave 1: Pre-Flight 5-Light Gate Strip */}
       <PreFlightStrip
         lights={computePreFlightGate({

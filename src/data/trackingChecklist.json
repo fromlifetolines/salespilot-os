@@ -1,0 +1,90 @@
+{
+  "version": "wave4-v1",
+  "honestStatusBanner": "範本預覽 · 尚未自動回傳（僅記錄公開代碼與人工健檢狀態）",
+  "publicIdFields": [
+    {
+      "key": "ga4_measurement_id",
+      "bossLabel": "網站流量統計公開代碼（GA4）",
+      "expertLabel": "ga4_measurement_id",
+      "placeholder": "例如：G-AB12CD34EF",
+      "formatHint": "格式：G- 開頭接 6–12 碼大寫英數"
+    },
+    {
+      "key": "gtm_container_id",
+      "bossLabel": "代碼管理工具公開編號（GTM）",
+      "expertLabel": "gtm_container_id",
+      "placeholder": "例如：GTM-AB12CD3",
+      "formatHint": "格式：GTM- 開頭接 5–10 碼大寫英數"
+    },
+    {
+      "key": "meta_pixel_id",
+      "bossLabel": "FB／IG 追蹤碼公開編號",
+      "expertLabel": "meta_pixel_id",
+      "placeholder": "例如：123456789012345",
+      "formatHint": "格式：10–20 位純數字"
+    },
+    {
+      "key": "google_ads_conversion_id",
+      "bossLabel": "Google 廣告轉換公開編號",
+      "expertLabel": "google_ads_conversion_id",
+      "placeholder": "例如：AW-1234567890",
+      "formatHint": "格式：AW- 開頭接 6–14 位數字"
+    }
+  ],
+  "checklist": [
+    {
+      "id": "ga4_attribution_model",
+      "defaultStatus": "pending",
+      "bossTitle": "流量歸因計算方式",
+      "bossDescription": "確認系統不會把成交功勞全部算在最後點擊的那一次廣告上。",
+      "expertTitle": "GA4 歸因模型",
+      "expertThreshold": "建議 Data-Driven Attribution（資料驅動）",
+      "howToCheck": "於 GA4 管理 → 歸因設定中檢視報表歸因模型，截圖或記下目前選項。"
+    },
+    {
+      "id": "consent_mode_v2",
+      "defaultStatus": "pending",
+      "bossTitle": "隱私同意設定不誤擋統計",
+      "bossDescription": "確認使用者按下同意或瀏覽網站時，必要轉換紀錄不會被錯誤全部擋掉。",
+      "expertTitle": "Consent Mode V2 狀態驗證",
+      "expertThreshold": "確認 ad_user_data / ad_personalization 訊號正常且未誤擋轉換",
+      "howToCheck": "透過 GTM Preview 或 Tag Assistant 檢視同意前後的 Consent 狀態欄位。"
+    },
+    {
+      "id": "meta_purchase_emq",
+      "defaultStatus": "pending",
+      "bossTitle": "配對精準度（找到正確買家）",
+      "bossDescription": "檢查訂單或留單紀錄能否清楚對回是哪位廣告訪客，避免平台猜錯受眾。",
+      "expertTitle": "Meta 購買／核心事件 EMQ",
+      "expertThreshold": "參考門檻 >= 8.0 / 10",
+      "howToCheck": "前往 Meta 事件管理工具檢視主要事件之 Event Match Quality 分數並填入數值。"
+    },
+    {
+      "id": "event_dedup_rate",
+      "defaultStatus": "pending",
+      "bossTitle": "重複計算防護",
+      "bossDescription": "同一筆成交若同時從網頁與伺服器回傳，確認系統有合併為 1 筆而非算成 2 筆。",
+      "expertTitle": "事件去重率（Pixel + CAPI event_id）",
+      "expertThreshold": "參考門檻 >= 90%",
+      "howToCheck": "檢查瀏覽器端與伺服器端是否共用相同 event_id，並記錄平台顯示之去重比例。"
+    },
+    {
+      "id": "server_client_ratio",
+      "defaultStatus": "pending",
+      "bossTitle": "伺服器備援紀錄比例",
+      "bossDescription": "當瀏覽器阻擋追蹤時，確認後端仍有穩定補送匿名統計紀錄。",
+      "expertTitle": "伺服器端／用戶端命中比",
+      "expertThreshold": "參考門檻 >= 80%",
+      "howToCheck": "比對同一區間之 Server 與 Browser 事件觸發總數比例並記下百分比。"
+    },
+    {
+      "id": "offline_conversion_latency",
+      "defaultStatus": "pending",
+      "bossTitle": "成交回報速度",
+      "bossDescription": "確認業務記錄成交後，能否在一天內將結果回報給廣告系統學習。",
+      "expertTitle": "離線轉換回傳延遲",
+      "expertThreshold": "參考門檻 < 24 小時",
+      "howToCheck": "核對最近一次人工／批次上傳成交事件與實際成交時間差（小時數）。"
+    }
+  ]
+}

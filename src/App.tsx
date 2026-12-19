@@ -48,6 +48,7 @@ import type {
   RouteTabId,
   RoutingConfig,
   SalesPilotStoreState,
+  TrackingConfig,
   UnitEconomics,
 } from './types/salespilot';
 import { buildGeoDraftApprovalTask, type ParsedBrainResult } from './utils/brainParser';
@@ -792,6 +793,35 @@ export function App() {
     [supabaseClient],
   );
 
+  const handleLoadTrackingConfig = useCallback(
+    async (
+      tenantKey: string,
+    ): Promise<{ ok: boolean; config: TrackingConfig | null; error?: string }> => {
+      if (!supabaseClient) {
+        return {
+          ok: true,
+          config: dataAdapter.fetchTrackingConfig(tenantKey),
+        };
+      }
+      return supabaseClient.fetchTrackingConfig(tenantKey);
+    },
+    [supabaseClient],
+  );
+
+  const handleSaveTrackingConfig = useCallback(
+    async (config: TrackingConfig): Promise<LiveDispatchResult> => {
+      if (!supabaseClient) {
+        dataAdapter.saveTrackingConfig(config);
+        return {
+          ok: true,
+          message: `已於本機 DEMO 保存「${config.tenantKey}」的公開代碼與追蹤健檢進度。`,
+        };
+      }
+      return supabaseClient.saveTrackingConfig(config);
+    },
+    [supabaseClient],
+  );
+
   // Pillar 4: Agency Admin Wizard handler
   const handleCreateTenant = async (
     payload: CreateTenantWizardPayload,
@@ -888,6 +918,8 @@ export function App() {
             onSaveAdSnapshot={handleSaveAdSnapshot}
             onSaveAuditChecks={handleSaveAuditChecks}
             onCreateAuditSnapshot={handleCreateAuditSnapshot}
+            onLoadTrackingConfig={handleLoadTrackingConfig}
+            onSaveTrackingConfig={handleSaveTrackingConfig}
           />
         );
       case 'admin':
