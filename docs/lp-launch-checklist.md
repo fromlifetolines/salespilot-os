@@ -1,5 +1,15 @@
 # SalesPilot OS `/lp/` 公開上線前檢核清單
 
+> ⚠️ **正式開閘必查（缺一不會解除 noindex）**
+> 除了在 GitHub Repository → Settings → Secrets and variables → Actions → Variables 設定值外，還必須在 `.github/workflows/deploy.yml` 的建置步驟（run `npm run build` / `build-lp` 那一步）明確傳入這 3 個變數，否則建置讀不到值、會自動降級維持 `noindex, nofollow`：
+> ```yaml
+> env:
+>   VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
+>   LP_INDEXABLE: ${{ vars.LP_INDEXABLE }}
+>   VITE_PUBLIC_CONTACT_EMAIL: ${{ vars.VITE_PUBLIC_CONTACT_EMAIL }}
+> ```
+> 注意：`VITE_SITE_URL` 須為正式 `https://` 網域（非 `github.io`、`localhost`、IP、含 query/hash）；`VITE_PUBLIC_CONTACT_EMAIL` 不可與 `VITE_ADMIN_EMAILS` 撞名（除非明確允許）。
+
 > 未完成下列硬閘門前，所有 `/lp/` 頁面必須維持預設 `noindex, nofollow` 與 `robots.txt Disallow: /`。
 > 注意：GitHub Pages 子路徑 `/lp/robots.txt` 不等同網域根目錄，每頁 `<meta name="robots" content="noindex, nofollow">` 才是實質防線。
 

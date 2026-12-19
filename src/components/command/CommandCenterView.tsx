@@ -1596,7 +1596,7 @@ export function CommandCenterView({
 
                   {isExpertView && (
                     <div className="sp-watermark rounded-xs bg-canvas px-2.5 py-1.5">
-                      ATTR_SLOTS: utm_* / gclid / fbclid（Phase 5 預留）
+                      ATTR_SLOTS: utm_* / gclid / fbclid（待接通真實來源寫入）
                     </div>
                   )}
                 </div>

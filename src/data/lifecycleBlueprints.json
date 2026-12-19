@@ -169,7 +169,7 @@
       ],
       "fieldMapping": "leads.utm_source, leads.utm_medium, leads.utm_campaign, leads.utm_content",
       "status": "planned",
-      "statusLabel": "待波次 4 接入"
+      "statusLabel": "待接通來源寫入"
     },
     {
       "id": "lifecycle_stage",
@@ -195,7 +195,7 @@
       ],
       "fieldMapping": "tags.topic_interest (planned JSONB / join table)",
       "status": "planned",
-      "statusLabel": "待波次 4 接入"
+      "statusLabel": "規劃中（尚未建表）"
     },
     {
       "id": "customer_value",

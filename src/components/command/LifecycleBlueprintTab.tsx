@@ -410,7 +410,7 @@ export function LifecycleBlueprintTab({
               </h3>
               <p className="mt-0.5 text-[12px] text-ink-muted">
                 {isExpertView
-                  ? '對齊實際資料庫欄位狀態；尚未自動寫入之欄位誠實標註「待波次 4 接入」。'
+                  ? '對齊實際資料庫欄位狀態；尚未自動寫入之欄位誠實標註「待接通來源寫入」或「規劃中（尚未建表）」。'
                   : '在右側記下您的補充規則，之後整理名單或寫文案都能直接參考。'}
               </p>
             </div>

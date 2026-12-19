@@ -230,7 +230,7 @@ function buildSharedStyles() {
     .mono { font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,monospace; font-variant-numeric:tabular-nums; }
     .kicker { font-family:"JetBrains Mono",ui-monospace,monospace; font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--subtle); }
     .grid-bg { background-image:linear-gradient(to right,#E4E4E766 1px,transparent 1px),linear-gradient(to bottom,#E4E4E766 1px,transparent 1px); background-size:40px 40px; }
-    header.site-header { position:sticky; top:0; z-index:20; background:rgba(255,255,255,0.96); border-bottom:1px solid var(--line); }
+    header.site-header { position:sticky; top:0; z-index:20; background:#FFFFFF; border-bottom:1px solid var(--line); }
     .container { max-width:1080px; margin:0 auto; padding:0 20px; }
     .header-inner { display:flex; align-items:center; justify-content:space-between; min-height:56px; gap:16px; position:relative; }
     .brand-link { display:inline-flex; align-items:center; gap:8px; text-decoration:none; color:var(--ink); min-height:44px; flex-shrink:0; }

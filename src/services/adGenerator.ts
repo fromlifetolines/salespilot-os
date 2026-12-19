@@ -138,6 +138,24 @@ function buildStructuredVariants(params: {
 
   const isGoogle = platform === 'google_search';
   const cleanSentence = (text: string) => text.trim().replace(/[。！!]+$/, '');
+  const padAsciiLead = (text: string) =>
+    /^[0-9A-Za-z]/.test(text) ? ` ${text}` : text;
+  const extractAudienceLabel = (text: string) => {
+    const trimmed = text.trim();
+    const firstClause = trimmed.split(/[與、，,；;／/]/)[0]?.trim() || trimmed;
+    if (firstClause.length <= 18) return firstClause;
+    return trimmed.slice(0, 18);
+  };
+  const normalizeInlinePrice = (text: string) =>
+    text
+      .trim()
+      .replace(/[（(]/g, '，')
+      .replace(/[）)]/g, '')
+      .replace(/，\s*，/g, '，')
+      .replace(/，+$/, '');
+
+  const audienceShort = extractAudienceLabel(decisionMaker);
+  const priceRuleInline = normalizeInlinePrice(priceRule);
   const painClean = cleanSentence(painQuote).replace(/^(擔心|怕|最怕)/, '');
   const objectionClean = cleanSentence(objectionAnswer);
   const diffClean = cleanSentence(diff);
@@ -151,8 +169,8 @@ function buildStructuredVariants(params: {
       ? `${offer.slice(0, 14)}｜拒絕隱性加價`
       : `還在擔心「${painClean.slice(0, 14)}」？先看透明評估再決定`,
     body: isGoogle
-      ? `${brand}針對${offer}提供清楚區間（${priceRule.slice(0, 26)}），不模糊報價、先評估再決定。`
-      : `給${decisionMaker}：\n多數人遲遲不敢開始「${offer}」，不是預算不夠，而是擔心「${painClean}」。\n\n${brand}堅持把流程攤在陽光下：${objectionClean}。\n參考範圍：${priceRule}。不用當場做決定，先拿到書面評估再比較。`,
+      ? `${brand}針對${offer}提供清楚區間（${priceRuleInline.slice(0, 26)}），不模糊報價、先評估再決定。`
+      : `給${padAsciiLead(decisionMaker)}：\n多數人遲遲不敢開始「${offer}」，不是預算不夠，而是擔心「${painClean}」。\n\n${brand}堅持把流程攤在陽光下：${objectionClean}。\n參考範圍：${priceRule}。不用當場做決定，先拿到書面評估再比較。`,
     cta: ctas.a,
   };
 
@@ -175,10 +193,10 @@ function buildStructuredVariants(params: {
     structureNote: '結構：具體使用情境 → 真實交付憑證 → 低門檻下一步邀請',
     headline: isGoogle
       ? `${brand.slice(0, 10)}實績｜${offer.slice(0, 14)}`
-      : `從觀望到放心交付：為什麼${decisionMaker.slice(0, 14)}選擇 ${brand}`,
+      : `從觀望到放心交付：為什麼${padAsciiLead(audienceShort)}選擇 ${brand}`,
     body: isGoogle
       ? `${proofClean.slice(0, 40)}。專注${offer}，歡迎私訊領取真實案例與費用結構。`
-      : `過去許多客戶第一次接觸「${offer}」時，最在意的都是實際交付與售後追蹤。\n\n實際依據：${proofClean}。\n我們在初談階段就會把範圍、時程與參考區間（${priceRule}）講清楚，讓您帶著完整資訊回家討論。`,
+      : `過去許多客戶第一次接觸「${offer}」時，最在意的都是實際交付與售後追蹤。\n\n實際依據：${proofClean}。\n我們在初談階段就會把範圍、時程與參考區間（${priceRuleInline}）講清楚，讓您帶著完整資訊回家討論。`,
     cta: ctas.c,
   };
 
