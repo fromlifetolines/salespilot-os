@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { IndustryTemplate } from '../../data/industryTemplates';
 import type {
   LiveDispatchResult,
   LiveTenantBrainPayload,
@@ -23,6 +24,7 @@ import { BrainPositioningCard } from './BrainPositioningCard';
 import { BrainRedlineCard } from './BrainRedlineCard';
 import { BrainStrategyHeader } from './BrainStrategyHeader';
 import { BrainVoiceComplianceCard } from './BrainVoiceComplianceCard';
+import { IndustryTemplateCard } from './IndustryTemplateCard';
 import { LiveBrainEditorCard } from './LiveBrainEditorCard';
 import { RoutingRulesCard } from './RoutingRulesCard';
 import { UnitEconomicsCard } from './UnitEconomicsCard';
@@ -36,6 +38,8 @@ interface CompanyBrainViewProps {
   routingSaveResult?: LiveDispatchResult | null;
   savingUnitEconomics?: boolean;
   unitEconomicsSaveResult?: LiveDispatchResult | null;
+  savingTemplate?: boolean;
+  templateSaveResult?: LiveDispatchResult | null;
   killSwitchActive: boolean;
   onChangePhase: (phase: GrowthPhase) => void;
   onUpdateBusinessType: (businessType: BusinessType) => void;
@@ -44,6 +48,7 @@ interface CompanyBrainViewProps {
   onSaveLiveBrain?: (payload: LiveTenantBrainPayload) => Promise<void>;
   onSaveRouting?: (routingConfig: RoutingConfig, killSwitch: boolean) => Promise<void> | void;
   onSaveUnitEconomics?: (ue: UnitEconomics) => Promise<void> | void;
+  onApplyIndustryTemplate?: (template: IndustryTemplate) => Promise<void> | void;
   onApplyParsedResult: (result: ParsedBrainResult, websiteOverride?: string) => void;
   onSendGeoToApproval: (scenario: GeoPromptScenario) => void;
   onNavigate: (tab: RouteTabId) => void;
@@ -58,6 +63,8 @@ export function CompanyBrainView({
   routingSaveResult = null,
   savingUnitEconomics = false,
   unitEconomicsSaveResult = null,
+  savingTemplate = false,
+  templateSaveResult = null,
   killSwitchActive,
   onChangePhase,
   onUpdateBusinessType,
@@ -66,6 +73,7 @@ export function CompanyBrainView({
   onSaveLiveBrain,
   onSaveRouting,
   onSaveUnitEconomics,
+  onApplyIndustryTemplate,
   onApplyParsedResult,
   onSendGeoToApproval,
   onNavigate,
@@ -129,6 +137,17 @@ export function CompanyBrainView({
           saving={savingUnitEconomics}
           saveResult={unitEconomicsSaveResult}
           onSaveUnitEconomics={onSaveUnitEconomics}
+        />
+      )}
+
+      {/* Wave 1: 11 Industry Reference Templates (explicit confirm, never silent overwrite) */}
+      {onApplyIndustryTemplate && (
+        <IndustryTemplateCard
+          tenant={bundle.tenant}
+          isLiveMode={isLiveMode}
+          saving={savingTemplate}
+          saveResult={templateSaveResult}
+          onApplyTemplate={onApplyIndustryTemplate}
         />
       )}
 

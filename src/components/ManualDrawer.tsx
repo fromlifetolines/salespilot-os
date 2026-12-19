@@ -146,6 +146,12 @@ export function ManualDrawer({ open, onClose, onNavigate }: ManualDrawerProps) {
                   透過 Supabase Auth 登入後讀寫真實租戶資料，管理員信箱另行解鎖代理商管理中心。
                 </p>
               </div>
+              <div className="rounded-md border border-hairline bg-surface-1 p-3 sm:col-span-2">
+                <div className="text-[12px] font-semibold text-ink">雙視圖切換：老闆極簡 ／ 專家稽核</div>
+                <p className="mt-1 text-[12px] text-ink-muted">
+                  頂部工具列可切換顯示密度。「老闆極簡」突出大數字、起飛前 5 燈與下一步動作；「專家稽核」展開資料來源浮水印、8 項追蹤門檻與各構面權重分數。
+                </p>
+              </div>
             </div>
           </section>
 

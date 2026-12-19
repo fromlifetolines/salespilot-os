@@ -4,6 +4,12 @@ import {
   escapeHtml,
   type CampaignDiagnosis,
 } from './adDiagnostics';
+import {
+  getStatusDotColor,
+  getStatusLabelZh,
+  type AuditScoreSummary,
+  type PreFlightLightItem,
+} from './healthAudit';
 
 export interface RoasInput {
   adSpendNtd: number;
@@ -122,6 +128,11 @@ export interface MonthlyReportExportPayload {
   diagnoses: CampaignDiagnosis[];
   roas: RoasDiagnosticOutput;
   roasInput: RoasInput;
+  preFlightLights?: PreFlightLightItem[];
+  trackingSummary?: AuditScoreSummary;
+  googleAdsSummary?: AuditScoreSummary;
+  metaAdsSummary?: AuditScoreSummary;
+  auditEvidenceHighlights?: Array<{ label: string; status: string; evidenceNote: string }>;
 }
 
 /**
@@ -231,6 +242,66 @@ export function generateMonthlyRenewalReportHtml(
         data.latestSnapshot.currency,
       )} · EXCL: ${data.latestSnapshot.excludedRowsCount}`
     : 'SRC: NO_CSV_SNAPSHOT';
+
+  const preFlightHtml =
+    data.preFlightLights && data.preFlightLights.length > 0
+      ? `<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px">
+          ${data.preFlightLights
+            .map(
+              (light) => `<div style="border:1px solid #e4e4e7;border-radius:2px;padding:8px 10px">
+                <div style="display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600">
+                  <span style="width:6px;height:6px;border-radius:999px;background:${getStatusDotColor(
+                    light.status,
+                  )};display:inline-block"></span>
+                  ${escapeHtml(light.label)}
+                </div>
+                <div class="watermark" style="margin-top:3px">${escapeHtml(
+                  getStatusLabelZh(light.status),
+                )} · ${escapeHtml(light.summary)}</div>
+              </div>`,
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  const auditCoverageText =
+    data.trackingSummary || data.googleAdsSummary || data.metaAdsSummary
+      ? `<table><thead><tr><th>體檢模組</th><th class="num">已核對達標分</th><th class="num">檢核覆蓋率</th><th>狀態摘要</th></tr></thead><tbody>
+          ${[
+            { name: '追蹤與歸因 8 項門檻', s: data.trackingSummary },
+            { name: 'Google Ads 核心構面', s: data.googleAdsSummary },
+            { name: 'Meta Ads 核心構面', s: data.metaAdsSummary },
+          ]
+            .filter((row) => row.s)
+            .map((row) => {
+              const s = row.s!;
+              return `<tr>
+                <td>${escapeHtml(row.name)}</td>
+                <td class="mono num">${
+                  s.verifiedScore !== null ? `${s.verifiedScore} / 100` : '待檢測（覆蓋不足）'
+                }</td>
+                <td class="mono num">${s.coveragePct}%</td>
+                <td class="mono">通過 ${s.passCount} · 警告 ${s.warnCount} · 失敗 ${s.failCount} · 待檢測 ${s.unverifiedCount}</td>
+              </tr>`;
+            })
+            .join('')}
+        </tbody></table>`
+      : '';
+
+  const evidenceRowsHtml =
+    data.auditEvidenceHighlights && data.auditEvidenceHighlights.length > 0
+      ? `<table><thead><tr><th style="width:220px">已查核項目</th><th style="width:80px">狀態</th><th>查核依據（已轉義）</th></tr></thead><tbody>
+          ${data.auditEvidenceHighlights
+            .map(
+              (ev) => `<tr>
+                <td>${escapeHtml(ev.label)}</td>
+                <td class="mono">${escapeHtml(ev.status)}</td>
+                <td>${escapeHtml(ev.evidenceNote)}</td>
+              </tr>`,
+            )
+            .join('')}
+        </tbody></table>`
+      : '';
 
   return `<!doctype html>
 <html lang="zh-Hant">
@@ -368,7 +439,14 @@ export function generateMonthlyRenewalReportHtml(
     </section>
 
     <section>
-      <h2>3. 嚴重度排序發現清單（Critical → Low）</h2>
+      <h2>3. 起飛前 5 燈與健檢覆蓋率摘要</h2>
+      ${preFlightHtml}
+      ${auditCoverageText}
+      ${evidenceRowsHtml}
+    </section>
+
+    <section>
+      <h2>4. 嚴重度排序發現清單（Critical → Low）</h2>
       <table>
         <thead>
           <tr><th style="width:90px">等級</th><th style="width:240px">發現項目</th><th>說明與口徑備註</th></tr>
@@ -378,7 +456,7 @@ export function generateMonthlyRenewalReportHtml(
     </section>
 
     <section>
-      <h2>4. 分期行動建議</h2>
+      <h2>5. 分期行動建議</h2>
       <div class="roadmap">
         <div class="rm-box">
           <div class="rm-title">本週快贏（7 天內）</div>
@@ -409,7 +487,7 @@ export function generateMonthlyRenewalReportHtml(
 
     <footer>
       <div>
-        <strong>5. 資料來源與計算邊界：</strong>平台帳取自瀏覽器端清洗之 CSV 快照（排除總計與暫停列）；CRM 實收帳僅計算狀態為 won 之金額；LINE 省費標註為 PRE-V2 基準試算而非實收帳單。手動試算區 ROAS（${
+        <strong>6. 資料來源與計算邊界：</strong>平台帳取自瀏覽器端清洗之 CSV 快照（排除總計與暫停列）；CRM 實收帳僅計算狀態為 won 之金額；LINE 省費標註為 PRE-V2 基準試算而非實收帳單。手動試算區 ROAS（${
           data.roas.actualRoas !== null ? `${data.roas.actualRoas}x` : '—'
         }）不併入正式對帳總計。
       </div>

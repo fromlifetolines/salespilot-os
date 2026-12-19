@@ -5,19 +5,32 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   Plus,
   ShieldAlert,
   Users,
 } from 'lucide-react';
+import { INDUSTRY_TEMPLATES } from '../../data/industryTemplates';
 import type {
   CreateTenantWizardPayload,
   LiveDispatchResult,
 } from '../../services/supabaseAdapter';
 import type {
-  ComplianceLevel,
   RouteTabId,
   Tenant,
 } from '../../types/salespilot';
+
+function maskEmailForDemo(email: string): string {
+  const trimmed = email.trim();
+  const atIdx = trimmed.indexOf('@');
+  if (atIdx <= 0) return '***';
+  const local = trimmed.slice(0, atIdx);
+  const domain = trimmed.slice(atIdx + 1);
+  const dotIdx = domain.lastIndexOf('.');
+  const tld = dotIdx >= 0 ? domain.slice(dotIdx) : '.com';
+  return `${local[0]}***@***${tld}`;
+}
 
 interface AgencyAdminViewProps {
   tenants: Tenant[];
@@ -27,61 +40,6 @@ interface AgencyAdminViewProps {
   onSelectTenantAndOpen: (tenantId: string, targetTab?: RouteTabId) => void;
   onCreateTenant: (payload: CreateTenantWizardPayload) => Promise<LiveDispatchResult>;
 }
-
-interface IndustryPreset {
-  label: string;
-  complianceLevel: ComplianceLevel;
-  forbiddenWords: string[];
-}
-
-const INDUSTRY_PRESETS: readonly IndustryPreset[] = [
-  {
-    label: '醫美診所與皮膚專科',
-    complianceLevel: 'high-risk',
-    forbiddenWords: [
-      '絕對',
-      '保證',
-      '100%',
-      '省超多',
-      '全台第一',
-      '根治',
-      '無痛',
-      '零恢復期',
-      '買一送一',
-    ],
-  },
-  {
-    label: '保健食品與機能電商',
-    complianceLevel: 'high-risk',
-    forbiddenWords: [
-      '絕對',
-      '保證',
-      '100%',
-      '省超多',
-      '全台第一',
-      '療效',
-      '抗癌',
-      '降血壓',
-      '排毒',
-      '燃脂',
-    ],
-  },
-  {
-    label: '餐飲門市與在地預約服務',
-    complianceLevel: 'normal',
-    forbiddenWords: ['絕對', '保證', '100%', '省超多', '全台第一', '保證最低價'],
-  },
-  {
-    label: '室內設計與裝修工程',
-    complianceLevel: 'normal',
-    forbiddenWords: ['絕對', '保證', '100%', '省超多', '全台第一', '絕不延誤', '一站式解決方案'],
-  },
-  {
-    label: 'B2B 顧問與自動化設備',
-    complianceLevel: 'normal',
-    forbiddenWords: ['絕對', '保證', '100%', '省超多', '全台第一', '保證零故障', '顛覆產業'],
-  },
-] as const;
 
 export function AgencyAdminView({
   tenants,
@@ -104,8 +62,9 @@ export function AgencyAdminView({
     industry: string;
   } | null>(null);
   const [copiedKeyCard, setCopiedKeyCard] = useState(false);
+  const [hideAdminEmail, setHideAdminEmail] = useState(false);
 
-  const selectedPreset = INDUSTRY_PRESETS[industryIdx] ?? INDUSTRY_PRESETS[0];
+  const selectedPreset = INDUSTRY_TEMPLATES[industryIdx] ?? INDUSTRY_TEMPLATES[0];
 
   const handleSubmitWizard = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,6 +86,7 @@ export function AgencyAdminView({
       name: companyName.trim(),
       tenantKey: cleanKey,
       industry: selectedPreset.label,
+      industryKey: selectedPreset.key,
       complianceLevel: selectedPreset.complianceLevel,
       forbiddenWords: [...selectedPreset.forbiddenWords],
       bossEmail: bossEmail.trim(),
@@ -185,13 +145,30 @@ export function AgencyAdminView({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="mono-metric text-[11px] font-semibold tracking-wider text-ink-subtle">
               AGENCY ADMIN CENTER
             </span>
             <span className="sp-badge border border-semantic-success/30 bg-semantic-success-bg text-semantic-success mono-metric">
-              授權管理員：{adminEmail}
+              授權管理員：{hideAdminEmail ? maskEmailForDemo(adminEmail) : adminEmail}
             </span>
+            <button
+              type="button"
+              onClick={() => setHideAdminEmail((prev) => !prev)}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-sm border border-transparent bg-transparent px-2 text-[11px] font-medium text-ink-muted hover:bg-surface-2 hover:text-ink active:scale-[0.98]"
+            >
+              {hideAdminEmail ? (
+                <>
+                  <Eye className="h-3 w-3" />
+                  顯示信箱
+                </>
+              ) : (
+                <>
+                  <EyeOff className="h-3 w-3" />
+                  隱藏信箱
+                </>
+              )}
+            </button>
           </div>
           <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.025em] text-ink">
             代理商管理中心（多租戶量產）
@@ -335,12 +312,12 @@ export function AgencyAdminView({
                 disabled={submitting}
                 value={industryIdx}
                 onChange={(e) => setIndustryIdx(Number(e.target.value))}
-                className="h-[40px] w-full rounded-sm border border-hairline-strong bg-canvas px-3 text-[13px] text-ink"
+                className="min-h-[44px] w-full rounded-sm border border-hairline-strong bg-canvas px-3 text-[16px] text-ink md:min-h-[40px] md:text-[13px]"
               >
-                {INDUSTRY_PRESETS.map((preset, idx) => (
-                  <option key={preset.label} value={idx}>
+                {INDUSTRY_TEMPLATES.map((preset, idx) => (
+                  <option key={preset.key} value={idx}>
                     {preset.label}（
-                    {preset.complianceLevel === 'high-risk' ? '高風險硬鎖' : '一般合規'}）
+                    {preset.complianceMode === 'strict' ? '高風險硬鎖' : '一般合規'}）
                   </option>
                 ))}
               </select>

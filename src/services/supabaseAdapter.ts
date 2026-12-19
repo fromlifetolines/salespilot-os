@@ -1,3 +1,4 @@
+import { getIndustryTemplate } from '../data/industryTemplates';
 import { createInitialMockState } from '../data/mockTenants';
 import { DEFAULT_UNIT_ECONOMICS } from './adDiagnostics';
 import { scanComplianceAndTone } from './complianceEngine';
@@ -11,10 +12,14 @@ import type {
   AdSnapshotPlatform,
   AdSnapshotSummaryMetrics,
   ApprovalTask,
+  AuditChecksMap,
+  AuditSnapshot,
+  AuditType,
   BusinessType,
   ComplianceLevel,
   DealStatus,
   GrowthPhase,
+  IndustryKey,
   LeadItem,
   RoutingConfig,
   RoutingInterceptTrigger,
@@ -82,6 +87,7 @@ export interface CreateTenantWizardPayload {
   name: string;
   tenantKey: string;
   industry: string;
+  industryKey?: IndustryKey;
   complianceLevel: ComplianceLevel;
   forbiddenWords: string[];
   bossEmail: string;
@@ -250,12 +256,13 @@ export class SupabaseLiveClient {
     const mockBaseline = createInitialMockState();
     const templateBundle = Object.values(mockBaseline.tenants)[0];
 
-    const [tenantRows, leadRows, taskRows, adRows, snapshotRows] = await Promise.all([
+    const [tenantRows, leadRows, taskRows, adRows, snapshotRows, auditSnapRows] = await Promise.all([
       this.fetchTable('tenants?select=*&limit=50'),
       this.fetchTable('leads?select=*&order=created_at.desc&limit=100').catch(() => []),
       this.fetchTable('approval_tasks?select=*&order=created_at.desc&limit=100'),
       this.fetchTable('ad_campaigns?select=*&order=created_at.desc&limit=100').catch(() => []),
       this.fetchTable('ad_performance_snapshots?select=*&order=date_end.desc.nullslast,created_at.desc&limit=50').catch(() => []),
+      this.fetchTable('audit_snapshots?select=*&order=created_at.desc&limit=50').catch(() => []),
     ]);
 
     if (tenantRows.length === 0) {
@@ -542,6 +549,49 @@ export class SupabaseLiveClient {
 
       const pendingCount = mappedApprovals.filter((a) => a.status === 'pending').length;
 
+      const rawIndustryKey = asString(row.industry_key);
+      const industryKey: IndustryKey = getIndustryTemplate(rawIndustryKey).key;
+      const rawAuditChecks =
+        row.audit_checks && typeof row.audit_checks === 'object'
+          ? (row.audit_checks as AuditChecksMap)
+          : {};
+      const matchingAuditSnapshots: AuditSnapshot[] = auditSnapRows
+        .filter((s) => asString(s.tenant_key) === tenantKey)
+        .map((s, idx) => {
+          const typeRaw = asString(s.audit_type);
+          const auditType: AuditType =
+            typeRaw === 'tracking' ||
+            typeRaw === 'google_ads' ||
+            typeRaw === 'meta_ads'
+              ? typeRaw
+              : 'combined';
+          const scoreRaw = s.verified_score;
+          const verifiedScore =
+            scoreRaw === null || scoreRaw === undefined || scoreRaw === ''
+              ? null
+              : Number.isFinite(Number(scoreRaw))
+                ? Number(scoreRaw)
+                : null;
+          return {
+            id: asString(s.id) || `audit-snap-${idx}`,
+            tenantKey,
+            auditType,
+            verifiedScore,
+            coveragePct: Number.isFinite(Number(s.coverage_pct))
+              ? Number(s.coverage_pct)
+              : 0,
+            passCount: Number(s.pass_count) || 0,
+            warnCount: Number(s.warn_count) || 0,
+            failCount: Number(s.fail_count) || 0,
+            unverifiedCount: Number(s.unverified_count) || 0,
+            payload:
+              s.payload && typeof s.payload === 'object'
+                ? (s.payload as Record<string, unknown>)
+                : {},
+            createdAt: asString(s.created_at) || new Date().toISOString(),
+          };
+        });
+
       bundles[tenantKey] = {
         ...templateBundle,
         tenant: {
@@ -551,6 +601,7 @@ export class SupabaseLiveClient {
           name: tenantName,
           shortName: tenantName.slice(0, 8),
           industry: asString(row.industry) || templateBundle.tenant.industry,
+          industryKey,
           city: asString(row.city) || '台灣（Supabase LIVE）',
           website: asString(row.website) || templateBundle.tenant.website,
           businessType: normalizeBusinessType(row.business_type),
@@ -564,6 +615,7 @@ export class SupabaseLiveClient {
           lineChannelStatus: asString(row.line_channel_status) || 'connected',
           routingConfig,
           unitEconomics,
+          auditChecks: rawAuditChecks,
           avgOrderValueNtd: unitEconomics.avgOrderValue,
           integrations: {
             ...templateBundle.tenant.integrations,
@@ -603,6 +655,7 @@ export class SupabaseLiveClient {
         approvals: mappedApprovals,
         adCampaigns: matchingAds,
         adSnapshots: matchingSnapshots,
+        auditSnapshots: matchingAuditSnapshots,
         report: {
           ...templateBundle.report,
           tenantId: tenantKey,
@@ -1095,37 +1148,239 @@ export class SupabaseLiveClient {
     }
   }
 
-  async createNewTenantInCloud(
-    payload: CreateTenantWizardPayload,
+  async saveAuditChecks(
+    tenantKey: string,
+    auditChecks: AuditChecksMap,
   ): Promise<LiveDispatchResult> {
-    const cleanKey = payload.tenantKey.trim().toLowerCase();
+    const url = `${this.config.url}/rest/v1/tenants?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}`;
     try {
-      const res = await fetch(`${this.config.url}/rest/v1/tenants`, {
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({ audit_checks: auditChecks }),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `儲存體檢草稿失敗，資料庫缺少欄位或拒絕寫入（${res.status}：${
+            errText || res.statusText
+          }），請先於 Supabase SQL Editor 執行 docs/wave1-migration.sql 後重試。`,
+        };
+      }
+
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已同步儲存最新體檢草稿與查核依據至 Supabase。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '儲存體檢草稿失敗，無法連線至 Supabase，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async saveTenantIndustryKey(
+    tenantKey: string,
+    industryKey: IndustryKey,
+    patch?: {
+      industry?: string;
+      complianceLevel?: ComplianceLevel;
+      unitEconomics?: UnitEconomics;
+      forbiddenWords?: string[];
+    },
+  ): Promise<LiveDispatchResult> {
+    const url = `${this.config.url}/rest/v1/tenants?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}`;
+    const body: Record<string, unknown> = { industry_key: industryKey };
+    if (patch?.industry) body.industry = patch.industry;
+    if (patch?.complianceLevel) body.compliance_level = patch.complianceLevel;
+    if (patch?.unitEconomics) {
+      body.unit_economics = {
+        avg_order_value: Math.max(0, patch.unitEconomics.avgOrderValue),
+        gross_margin_pct: Math.max(0, Math.min(100, patch.unitEconomics.grossMarginPct)),
+        sales_cycle_days: Math.max(0, Math.round(patch.unitEconomics.salesCycleDays)),
+        currency: (patch.unitEconomics.currency || 'TWD').toUpperCase(),
+      };
+    }
+    try {
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `套用產業模板失敗，資料庫尚未包含 industry_key 欄位（${res.status}：${
+            errText || res.statusText
+          }），請先執行 docs/wave1-migration.sql 後重試。`,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已套用產業參考模板至雲端租戶（未動到既有客單價與已存文案）。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '套用產業模板失敗，無法連線至 Supabase，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async fetchAuditSnapshots(tenantKey: string): Promise<AuditSnapshot[]> {
+    try {
+      const rows = await this.fetchTable(
+        `audit_snapshots?tenant_key=eq.${encodeURIComponent(
+          tenantKey,
+        )}&order=created_at.desc&limit=50`,
+      );
+      return rows.map((s, idx) => ({
+        id: asString(s.id) || `audit-snap-${idx}`,
+        tenantKey,
+        auditType:
+          asString(s.audit_type) === 'tracking' ||
+          asString(s.audit_type) === 'google_ads' ||
+          asString(s.audit_type) === 'meta_ads'
+            ? (asString(s.audit_type) as AuditType)
+            : 'combined',
+        verifiedScore:
+          s.verified_score === null || s.verified_score === undefined
+            ? null
+            : Number.isFinite(Number(s.verified_score))
+              ? Number(s.verified_score)
+              : null,
+        coveragePct: Number.isFinite(Number(s.coverage_pct))
+          ? Number(s.coverage_pct)
+          : 0,
+        passCount: Number(s.pass_count) || 0,
+        warnCount: Number(s.warn_count) || 0,
+        failCount: Number(s.fail_count) || 0,
+        unverifiedCount: Number(s.unverified_count) || 0,
+        payload:
+          s.payload && typeof s.payload === 'object'
+            ? (s.payload as Record<string, unknown>)
+            : {},
+        createdAt: asString(s.created_at) || new Date().toISOString(),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async createAuditSnapshot(
+    tenantKey: string,
+    snapshot: Omit<AuditSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+    userId?: string | null,
+  ): Promise<LiveDispatchResult> {
+    try {
+      const body: Record<string, unknown> = {
+        tenant_key: tenantKey,
+        audit_type: snapshot.auditType,
+        verified_score: snapshot.verifiedScore,
+        coverage_pct: snapshot.coveragePct,
+        pass_count: snapshot.passCount,
+        warn_count: snapshot.warnCount,
+        fail_count: snapshot.failCount,
+        unverified_count: snapshot.unverifiedCount,
+        payload: snapshot.payload,
+      };
+      if (userId) body.created_by = userId;
+
+      const res = await fetch(`${this.config.url}/rest/v1/audit_snapshots`, {
         method: 'POST',
         headers: {
           ...this.headers,
           Prefer: 'return=representation',
         },
-        body: JSON.stringify({
-          tenant_key: cleanKey,
-          name: payload.name.trim(),
-          industry: payload.industry,
-          compliance_level: payload.complianceLevel,
-          line_channel_status: 'pending_setup',
-          kill_switch: false,
-          company_brain: {
-            positioning: `${payload.name.trim()}｜${payload.industry}專屬顧問服務`,
-            summary: `由代理商管理中心開通之新租戶（${payload.industry}）。`,
-            pricing_rules: '標準項目提供公開參考區間；客製報價與特殊議價一律轉真人業務。',
-            tone: '專業務實、直白好懂、不誇大承諾',
-            forbidden_words: payload.forbiddenWords,
-          },
-          routing_config: {
-            enable_zero_cost_reply: true,
-            intercept_triggers: DEFAULT_ROUTING_CONFIG.interceptTriggers,
-          },
-        }),
+        body: JSON.stringify(body),
       });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `儲存體檢歷史快照失敗，資料表尚未建立或權限不足（${res.status}：${
+            errText || res.statusText
+          }），請先執行 docs/wave1-migration.sql 後重試。`,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: res.status,
+        message: '已寫入本次正式體檢快照（Append-only 留痕）。',
+      };
+    } catch {
+      return {
+        ok: false,
+        message: '儲存體檢歷史快照失敗，無法連線至 Supabase，請檢查網路後重試。',
+      };
+    }
+  }
+
+  async createNewTenantInCloud(
+    payload: CreateTenantWizardPayload,
+  ): Promise<LiveDispatchResult> {
+    const cleanKey = payload.tenantKey.trim().toLowerCase();
+    const baseBody: Record<string, unknown> = {
+      tenant_key: cleanKey,
+      name: payload.name.trim(),
+      industry: payload.industry,
+      industry_key: payload.industryKey ?? 'general',
+      compliance_level: payload.complianceLevel,
+      line_channel_status: 'pending_setup',
+      kill_switch: false,
+      company_brain: {
+        positioning: `${payload.name.trim()}｜${payload.industry}專屬顧問服務`,
+        summary: `由代理商管理中心開通之新租戶（${payload.industry}）。`,
+        pricing_rules: '標準項目提供公開參考區間；客製報價與特殊議價一律轉真人業務。',
+        tone: '專業務實、直白好懂、不誇大承諾',
+        forbidden_words: payload.forbiddenWords,
+      },
+      routing_config: {
+        enable_zero_cost_reply: true,
+        intercept_triggers: DEFAULT_ROUTING_CONFIG.interceptTriggers,
+      },
+    };
+    try {
+      let res = await fetch(`${this.config.url}/rest/v1/tenants`, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify(baseBody),
+      });
+
+      if (!res.ok) {
+        const fallbackBody = { ...baseBody };
+        delete fallbackBody.industry_key;
+        res = await fetch(`${this.config.url}/rest/v1/tenants`, {
+          method: 'POST',
+          headers: {
+            ...this.headers,
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify(fallbackBody),
+        });
+      }
 
       if (!res.ok) {
         const errText = await res.text().catch(() => '');

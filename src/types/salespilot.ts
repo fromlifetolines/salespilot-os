@@ -58,6 +58,45 @@ export type AdDiagnosticVerdict =
   | 'stop_loss'
   | 'insufficient_data';
 
+export type IndustryKey =
+  | 'saas'
+  | 'ecommerce'
+  | 'local_service'
+  | 'b2b'
+  | 'education'
+  | 'app'
+  | 'real_estate'
+  | 'medical'
+  | 'finance'
+  | 'agency'
+  | 'general';
+
+export type AuditCheckStatus = 'pass' | 'warn' | 'fail' | 'unverified';
+
+export interface AuditCheckRecord {
+  status: AuditCheckStatus;
+  evidenceNote: string;
+  checkedAt: string;
+}
+
+export type AuditChecksMap = Record<string, AuditCheckRecord>;
+
+export type AuditType = 'tracking' | 'google_ads' | 'meta_ads' | 'combined';
+
+export interface AuditSnapshot {
+  id: string;
+  tenantKey: string;
+  auditType: AuditType;
+  verifiedScore: number | null;
+  coveragePct: number;
+  passCount: number;
+  warnCount: number;
+  failCount: number;
+  unverifiedCount: number;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface UnitEconomics {
   avgOrderValue: number;
   grossMarginPct: number;
@@ -156,6 +195,7 @@ export interface Tenant {
   name: string;
   shortName: string;
   industry: string;
+  industryKey?: IndustryKey;
   city: string;
   website: string;
   businessType: BusinessType;
@@ -167,6 +207,7 @@ export interface Tenant {
   lineChannelStatus?: string;
   routingConfig?: RoutingConfig;
   unitEconomics?: UnitEconomics;
+  auditChecks?: AuditChecksMap;
   lineQuota: LineQuotaStatus;
   integrations: IntegrationPreview;
 }
@@ -364,6 +405,7 @@ export interface TenantWorkspaceBundle {
   approvals: ApprovalTask[];
   adCampaigns?: AdCampaignItem[];
   adSnapshots?: AdPerformanceSnapshot[];
+  auditSnapshots?: AuditSnapshot[];
   report: MonthlyReport;
 }
 

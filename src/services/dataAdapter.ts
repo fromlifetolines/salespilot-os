@@ -6,9 +6,12 @@ import type {
   AdPerformanceSnapshot,
   AgentMode,
   ApprovalTask,
+  AuditChecksMap,
+  AuditSnapshot,
   CompanyBrain,
   ComplianceLevel,
   GrowthPhase,
+  IndustryKey,
   IntegrationPreview,
   LeadItem,
   RoutingConfig,
@@ -82,6 +85,25 @@ export interface SalesPilotDataAdapter {
     tenantId: string,
     snapshot: Omit<AdPerformanceSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
   ): { ok: boolean; error?: string; state: SalesPilotStoreState };
+  saveAuditChecks(
+    tenantId: string,
+    auditChecks: AuditChecksMap,
+  ): SalesPilotStoreState;
+  addAuditSnapshot(
+    tenantId: string,
+    snapshot: Omit<AuditSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+  ): SalesPilotStoreState;
+  applyIndustryTemplate(
+    tenantId: string,
+    payload: {
+      industryKey: IndustryKey;
+      industry: string;
+      complianceLevel: ComplianceLevel;
+      forbiddenWords: string[];
+      suggestedGrossMarginPct: number;
+      suggestedSalesCycleDays: number;
+    },
+  ): SalesPilotStoreState;
   addAdCampaign(
     tenantId: string,
     item: Omit<AdCampaignItem, 'id' | 'tenantKey' | 'createdAt'>,
@@ -666,6 +688,118 @@ export class MockAdapter implements SalesPilotDataAdapter {
     };
     this.persist(next);
     return { ok: true, state: deepClone(next) };
+  }
+
+  saveAuditChecks(
+    tenantId: string,
+    auditChecks: AuditChecksMap,
+  ): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          tenant: {
+            ...target.tenant,
+            auditChecks: deepClone(auditChecks),
+          },
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  addAuditSnapshot(
+    tenantId: string,
+    snapshot: Omit<AuditSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+  ): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const created: AuditSnapshot = {
+      ...deepClone(snapshot),
+      id: `audit-snap-${Date.now()}`,
+      tenantKey: target.tenant.tenantKey ?? tenantId,
+      createdAt: new Date().toISOString(),
+    };
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          auditSnapshots: [created, ...(target.auditSnapshots ?? [])],
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
+  }
+
+  applyIndustryTemplate(
+    tenantId: string,
+    payload: {
+      industryKey: IndustryKey;
+      industry: string;
+      complianceLevel: ComplianceLevel;
+      forbiddenWords: string[];
+      suggestedGrossMarginPct: number;
+      suggestedSalesCycleDays: number;
+    },
+  ): SalesPilotStoreState {
+    const target = this.state.tenants[tenantId];
+    if (!target) return this.getState();
+    const existingUe = target.tenant.unitEconomics ?? {
+      avgOrderValue: 0,
+      grossMarginPct: payload.suggestedGrossMarginPct,
+      salesCycleDays: payload.suggestedSalesCycleDays,
+      currency: 'TWD',
+    };
+    const mergedForbidden = Array.from(
+      new Set([
+        ...target.brain.brandVoice.forbiddenWords,
+        ...payload.forbiddenWords,
+      ]),
+    );
+    const next: SalesPilotStoreState = {
+      ...this.state,
+      tenants: {
+        ...this.state.tenants,
+        [tenantId]: {
+          ...target,
+          tenant: {
+            ...target.tenant,
+            industryKey: payload.industryKey,
+            industry: payload.industry,
+            complianceLevel: payload.complianceLevel,
+            unitEconomics: {
+              ...existingUe,
+              // Constitution: NEVER overwrite existing avgOrderValue
+              grossMarginPct:
+                existingUe.avgOrderValue > 0
+                  ? existingUe.grossMarginPct
+                  : payload.suggestedGrossMarginPct,
+              salesCycleDays:
+                existingUe.avgOrderValue > 0
+                  ? existingUe.salesCycleDays
+                  : payload.suggestedSalesCycleDays,
+            },
+          },
+          brain: {
+            ...target.brain,
+            brandVoice: {
+              ...target.brain.brandVoice,
+              forbiddenWords: mergedForbidden,
+            },
+          },
+        },
+      },
+    };
+    this.persist(next);
+    return deepClone(next);
   }
 
   createDemoTenant(payload: {

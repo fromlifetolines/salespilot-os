@@ -56,8 +56,8 @@ export const QUICK_START_STEPS: ReadonlyArray<{
   {
     minute: '步驟 1',
     stepNo: '01',
-    title: '設定企業大腦與分流規則（0. 企業大腦）',
-    action: '確認公司定位、報價原則、禁語黑名單與 0 元 Reply 秒回規則並儲存至雲端。',
+    title: '設定企業大腦、單位經濟與產業模板（0. 企業大腦）',
+    action: '確認公司定位、報價原則、禁語黑名單、單位經濟參數與產業參考模板（11 產業），並儲存至雲端。',
     targetTab: 'brain',
   },
   {
@@ -77,8 +77,8 @@ export const QUICK_START_STEPS: ReadonlyArray<{
   {
     minute: '步驟 4',
     stepNo: '04',
-    title: '檢視真實戰報與 ROAS 診斷（3. 真實戰報）',
-    action: '檢視 Supabase 真實統計、輸入廣告花費計算保本 CPA，並一鍵匯出 HTML／PDF 月報。',
+    title: '雙軌對帳、起飛前 5 燈與健檢匯出（3. 真實戰報）',
+    action: '上傳 Meta/Google CSV 執行 3 關衛生安檢、檢視起飛前 5 燈與追蹤／健康體檢，並匯出 A4 月報。',
     targetTab: 'reports',
   },
 ] as const;
@@ -125,6 +125,7 @@ ${stepsMd}
 ## 四、安全與合規防呆機制
 
 - **雙模式門禁**：公開網址未登入前僅載入本機 DEMO 範例資料，完全不查詢真實客戶資料庫。
+- **雙視圖切換（老闆極簡 ／ 專家稽核）**：頂部工具列可切換顯示密度——「老闆極簡」突出結論、起飛前 5 燈與單一下一步；「專家稽核」展開資料來源浮水印、8 項追蹤門檻明細、權重分數與排除細節。
 - **禁語黑名單即時把關**：編輯回覆草稿或產出廣告文案時即時掃描台灣法規與自訂禁語，命中即高對比標紅並提供安全替換詞。
 - **零私鑰前端原則**：所有高權限金鑰（Supabase Secret、LINE Token、Gemini Key）僅存於 Make.com 後端與本機受保護環境。
 `;

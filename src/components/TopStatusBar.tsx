@@ -6,6 +6,7 @@ import {
   LogOut,
   Users,
 } from 'lucide-react';
+import { useViewMode } from '../contexts/ViewModeContext';
 import type { RouteTabId, Tenant } from '../types/salespilot';
 
 interface TopStatusBarProps {
@@ -37,6 +38,7 @@ export function TopStatusBar({
   onOpenLogin,
   onSignOut,
 }: TopStatusBarProps) {
+  const { viewMode, setViewMode } = useViewMode();
   const canSwitchTenant = !isLiveMode || (isAdmin && tenants.length > 1);
 
   return (
@@ -115,8 +117,39 @@ export function TopStatusBar({
         )}
       </div>
 
-      {/* Right: Manual + Admin Center (VITE_ADMIN_EMAILS only) + Login/Logout */}
+      {/* Right: Dual View Switch + Manual + Admin Center + Login/Logout */}
       <div className="flex shrink-0 items-center gap-2">
+        <div
+          role="group"
+          aria-label="檢視模式切換"
+          className="hidden items-center rounded-sm border border-hairline bg-surface-1 p-0.5 md:inline-flex"
+        >
+          <button
+            type="button"
+            aria-pressed={viewMode === 'boss'}
+            onClick={() => setViewMode('boss')}
+            className={`h-[26px] whitespace-nowrap rounded-xs px-2.5 text-[11px] font-medium transition-colors ${
+              viewMode === 'boss'
+                ? 'bg-canvas text-ink ring-1 ring-hairline'
+                : 'text-ink-subtle hover:text-ink'
+            }`}
+          >
+            老闆極簡
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'expert'}
+            onClick={() => setViewMode('expert')}
+            className={`h-[26px] whitespace-nowrap rounded-xs px-2.5 text-[11px] font-medium transition-colors ${
+              viewMode === 'expert'
+                ? 'bg-canvas text-ink ring-1 ring-hairline'
+                : 'text-ink-subtle hover:text-ink'
+            }`}
+          >
+            專家稽核
+          </button>
+        </div>
+
         {isLiveMode && isAdmin && (
           <button
             type="button"

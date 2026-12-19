@@ -12,6 +12,8 @@ import { RealReportView } from './components/reports/RealReportView';
 import { SidebarNav } from './components/SidebarNav';
 import { TopStatusBar } from './components/TopStatusBar';
 import { useHashRoute } from './hooks/useHashRoute';
+import { useViewMode } from './contexts/ViewModeContext';
+import type { IndustryTemplate } from './data/industryTemplates';
 import { isAdminEmail } from './services/adminAuth';
 import { dataAdapter } from './services/dataAdapter';
 import {
@@ -32,6 +34,8 @@ import type {
   AdCampaignItem,
   AdPerformanceSnapshot,
   ApprovalTask,
+  AuditChecksMap,
+  AuditSnapshot,
   BusinessType,
   CompanyBrain,
   ComplianceLevel,
@@ -49,6 +53,7 @@ const GUIDE_COLLAPSED_KEY = 'salespilot_os_guide_collapsed_v1';
 
 export function App() {
   const { activeTab, navigate } = useHashRoute();
+  const { viewMode, setViewMode } = useViewMode();
   const supabaseConfig = useMemo(() => getSupabaseRuntimeConfig(), []);
 
   // Dual-Mode Gate: unauthenticated = DEMO (MockAdapter); authenticated = LIVE (Supabase)
@@ -97,6 +102,10 @@ export function App() {
   const [savingUnitEconomics, setSavingUnitEconomics] = useState(false);
   const [unitEconomicsSaveResult, setUnitEconomicsSaveResult] =
     useState<LiveDispatchResult | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [templateSaveResult, setTemplateSaveResult] =
+    useState<LiveDispatchResult | null>(null);
+  const [savingAudit, setSavingAudit] = useState(false);
 
   // Guard admin-only route
   useEffect(() => {
@@ -231,6 +240,7 @@ export function App() {
     setLiveBrainSaveResult(null);
     setRoutingSaveResult(null);
     setUnitEconomicsSaveResult(null);
+    setTemplateSaveResult(null);
     if (supabaseClient) {
       setStore((prev) => ({
         ...prev,
@@ -419,6 +429,93 @@ export function App() {
     return result;
   };
 
+  const handleApplyIndustryTemplate = async (template: IndustryTemplate) => {
+    setSavingTemplate(true);
+    setTemplateSaveResult(null);
+    if (!supabaseClient) {
+      setStore(
+        dataAdapter.applyIndustryTemplate(activeBundle.tenant.id, {
+          industryKey: template.key,
+          industry: template.label,
+          complianceLevel: template.complianceLevel,
+          forbiddenWords: [...template.forbiddenWords],
+          suggestedGrossMarginPct: template.suggestedGrossMarginPct,
+          suggestedSalesCycleDays: template.suggestedSalesCycleDays,
+        }),
+      );
+      setSavingTemplate(false);
+      setTemplateSaveResult({
+        ok: true,
+        message: `已套用「${template.label}」參考模板至本機 DEMO（未改動既有客單價）。`,
+      });
+      return;
+    }
+
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const existingUe = activeBundle.tenant.unitEconomics;
+    const res = await supabaseClient.saveTenantIndustryKey(tenantKey, template.key, {
+      industry: template.label,
+      complianceLevel: template.complianceLevel,
+      unitEconomics:
+        existingUe && existingUe.avgOrderValue > 0
+          ? undefined
+          : {
+              avgOrderValue: existingUe?.avgOrderValue ?? 0,
+              grossMarginPct: template.suggestedGrossMarginPct,
+              salesCycleDays: template.suggestedSalesCycleDays,
+              currency: existingUe?.currency ?? 'TWD',
+            },
+    });
+    setSavingTemplate(false);
+    setTemplateSaveResult(res);
+    if (res.ok) {
+      await syncFromSupabase();
+    }
+  };
+
+  const handleSaveAuditChecks = async (
+    nextChecks: AuditChecksMap,
+  ): Promise<LiveDispatchResult> => {
+    setSavingAudit(true);
+    if (!supabaseClient) {
+      setStore(dataAdapter.saveAuditChecks(activeBundle.tenant.id, nextChecks));
+      setSavingAudit(false);
+      return {
+        ok: true,
+        message: '已於本機 DEMO 儲存最新體檢草稿與查核依據。',
+      };
+    }
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const res = await supabaseClient.saveAuditChecks(tenantKey, nextChecks);
+    setSavingAudit(false);
+    if (res.ok) {
+      await syncFromSupabase();
+    }
+    return res;
+  };
+
+  const handleCreateAuditSnapshot = async (
+    snapshot: Omit<AuditSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+  ): Promise<LiveDispatchResult> => {
+    if (!supabaseClient) {
+      setStore(dataAdapter.addAuditSnapshot(activeBundle.tenant.id, snapshot));
+      return {
+        ok: true,
+        message: '已建立本機 DEMO 體檢快照（可於下方歷史列表比對）。',
+      };
+    }
+    const tenantKey = activeBundle.tenant.tenantKey ?? activeBundle.tenant.id;
+    const res = await supabaseClient.createAuditSnapshot(
+      tenantKey,
+      snapshot,
+      authSession?.userId ?? null,
+    );
+    if (res.ok) {
+      await syncFromSupabase();
+    }
+    return res;
+  };
+
   const handleApplyParsedResult = (
     result: ParsedBrainResult,
     websiteOverride?: string,
@@ -589,6 +686,8 @@ export function App() {
             routingSaveResult={routingSaveResult}
             savingUnitEconomics={savingUnitEconomics}
             unitEconomicsSaveResult={unitEconomicsSaveResult}
+            savingTemplate={savingTemplate}
+            templateSaveResult={templateSaveResult}
             killSwitchActive={effectiveKillSwitch}
             onChangePhase={handleChangePhase}
             onUpdateBusinessType={handleUpdateBusinessType}
@@ -597,6 +696,7 @@ export function App() {
             onSaveLiveBrain={handleSaveLiveBrain}
             onSaveRouting={handleSaveRouting}
             onSaveUnitEconomics={handleSaveUnitEconomics}
+            onApplyIndustryTemplate={handleApplyIndustryTemplate}
             onApplyParsedResult={handleApplyParsedResult}
             onSendGeoToApproval={handleSendGeoToApproval}
             onNavigate={navigate}
@@ -640,8 +740,11 @@ export function App() {
             bundle={activeBundle}
             isLiveMode={isLiveMode}
             syncLoading={syncLoading}
+            savingAudit={savingAudit}
             onRefreshLive={() => void syncFromSupabase()}
             onSaveAdSnapshot={handleSaveAdSnapshot}
+            onSaveAuditChecks={handleSaveAuditChecks}
+            onCreateAuditSnapshot={handleCreateAuditSnapshot}
           />
         );
       case 'admin':
@@ -679,20 +782,48 @@ export function App() {
         onSignOut={() => void handleSignOut()}
       />
 
-      {/* Mobile Compact Mode Strip (< sm) */}
-      <div className="no-print flex items-center justify-between border-b border-hairline bg-surface-1 px-3 py-1.5 text-[11px] sm:hidden">
+      {/* Mobile Compact Mode Strip (< md) with Dual View Switch */}
+      <div className="no-print flex items-center justify-between gap-2 border-b border-hairline bg-surface-1 px-3 py-1.5 text-[11px] md:hidden">
         <span
-          className={`inline-flex items-center gap-1.5 font-medium mono-metric ${
+          className={`inline-flex min-w-0 items-center gap-1.5 truncate font-medium mono-metric ${
             isLiveMode ? 'text-semantic-success' : 'text-ink-muted'
           }`}
         >
           <span
-            className={`h-1.5 w-1.5 rounded-full ${
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
               isLiveMode ? 'bg-semantic-success' : 'bg-ink-subtle'
             }`}
           />
-          {isLiveMode ? `LIVE 真實營運 (${authSession?.email ?? ''})` : 'DEMO 展示模式（範例假資料）'}
+          <span className="truncate">
+            {isLiveMode ? 'LIVE 真實營運' : 'DEMO 展示模式'}
+          </span>
         </span>
+        <div
+          role="group"
+          aria-label="行動版檢視模式切換"
+          className="inline-flex shrink-0 items-center rounded-sm border border-hairline bg-canvas p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={viewMode === 'boss'}
+            onClick={() => setViewMode('boss')}
+            className={`h-[26px] whitespace-nowrap rounded-xs px-2 text-[11px] font-medium ${
+              viewMode === 'boss' ? 'bg-surface-2 text-ink' : 'text-ink-subtle'
+            }`}
+          >
+            老闆極簡
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'expert'}
+            onClick={() => setViewMode('expert')}
+            className={`h-[26px] whitespace-nowrap rounded-xs px-2 text-[11px] font-medium ${
+              viewMode === 'expert' ? 'bg-surface-2 text-ink' : 'text-ink-subtle'
+            }`}
+          >
+            專家稽核
+          </button>
+        </div>
       </div>
 
       {/* Collapsible 4-Step Guide Bar */}

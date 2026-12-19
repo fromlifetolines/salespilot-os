@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Upload,
 } from 'lucide-react';
+import { useViewMode } from '../../contexts/ViewModeContext';
 import {
   computeUnitEconomics,
   DEFAULT_UNIT_ECONOMICS,
@@ -19,6 +20,14 @@ import {
   parseAdReportCsvBytes,
   type CsvParseStageReport,
 } from '../../services/csvAdParser';
+import {
+  computeAuditScore,
+  computePreFlightGate,
+  getStatusLabelZh,
+  GOOGLE_ADS_AUDIT_DEFINITIONS,
+  META_ADS_AUDIT_DEFINITIONS,
+  TRACKING_AUDIT_DEFINITIONS,
+} from '../../services/healthAudit';
 import { evaluateLeadIntent } from '../../services/leadIntentScoring';
 import {
   calculateRoasDiagnostics,
@@ -29,18 +38,28 @@ import type {
   AdDiagnosticVerdict,
   AdPerformanceSnapshot,
   AdSnapshotPlatform,
+  AuditChecksMap,
+  AuditSnapshot,
   TenantWorkspaceBundle,
 } from '../../types/salespilot';
 import { triggerBlobDownload } from '../../utils/brainExport';
 import { formatNtd, formatNumber } from '../../utils/format';
+import { AccountHealthPanel } from './AccountHealthPanel';
+import { PreFlightStrip } from './PreFlightStrip';
+import { TrackingAuditPanel } from './TrackingAuditPanel';
 
 interface RealReportViewProps {
   bundle: TenantWorkspaceBundle;
   isLiveMode: boolean;
   syncLoading?: boolean;
+  savingAudit?: boolean;
   onRefreshLive?: () => void;
   onSaveAdSnapshot?: (
     snapshot: Omit<AdPerformanceSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
+  ) => Promise<LiveDispatchResult>;
+  onSaveAuditChecks?: (nextChecks: AuditChecksMap) => Promise<LiveDispatchResult>;
+  onCreateAuditSnapshot?: (
+    snapshot: Omit<AuditSnapshot, 'id' | 'tenantKey' | 'createdAt'>,
   ) => Promise<LiveDispatchResult>;
 }
 
@@ -66,11 +85,20 @@ export function RealReportView({
   bundle,
   isLiveMode,
   syncLoading = false,
+  savingAudit = false,
   onRefreshLive,
   onSaveAdSnapshot,
+  onSaveAuditChecks,
+  onCreateAuditSnapshot,
 }: RealReportViewProps) {
-  const { tenant, leads, approvals } = bundle;
+  const { isExpertView } = useViewMode();
+  const { tenant, brain, leads, approvals } = bundle;
   const snapshots = bundle.adSnapshots ?? [];
+  const auditSnapshots = bundle.auditSnapshots ?? [];
+  const adCampaigns = bundle.adCampaigns ?? [];
+  const [activeSubTab, setActiveSubTab] = useState<'ledger' | 'tracking' | 'health'>(
+    'ledger',
+  );
   const unitEconomics = tenant.unitEconomics ?? DEFAULT_UNIT_ECONOMICS;
   const ueDerived = useMemo(() => computeUnitEconomics(unitEconomics), [unitEconomics]);
   const currency = ueDerived.currency;
@@ -318,6 +346,42 @@ export function RealReportView({
         avgOrderValueNtd,
         grossMarginPct,
       },
+      preFlightLights: computePreFlightGate({
+        tenant,
+        forbiddenWords: brain.brandVoice.forbiddenWords,
+        leads,
+        adCampaigns,
+      }),
+      trackingSummary: computeAuditScore(
+        TRACKING_AUDIT_DEFINITIONS,
+        tenant.auditChecks,
+      ),
+      googleAdsSummary: computeAuditScore(
+        GOOGLE_ADS_AUDIT_DEFINITIONS,
+        tenant.auditChecks,
+      ),
+      metaAdsSummary: computeAuditScore(
+        META_ADS_AUDIT_DEFINITIONS,
+        tenant.auditChecks,
+      ),
+      auditEvidenceHighlights: [
+        ...TRACKING_AUDIT_DEFINITIONS,
+        ...GOOGLE_ADS_AUDIT_DEFINITIONS,
+        ...META_ADS_AUDIT_DEFINITIONS,
+      ]
+        .filter((d) => {
+          const rec = tenant.auditChecks?.[d.id];
+          return rec && rec.status !== 'unverified' && rec.evidenceNote.trim().length > 0;
+        })
+        .slice(0, 12)
+        .map((d) => {
+          const rec = tenant.auditChecks![d.id];
+          return {
+            label: d.label,
+            status: getStatusLabelZh(rec.status),
+            evidenceNote: rec.evidenceNote,
+          };
+        }),
     });
     const safeKey = (tenant.tenantKey ?? tenant.id).replace(/[^a-zA-Z0-9_-]/g, '');
     triggerBlobDownload(
@@ -424,6 +488,79 @@ export function RealReportView({
           <span>{exportNotice}</span>
         </div>
       )}
+
+      {/* Wave 1: 3 Clean Subtabs inside 3. 真實戰報 */}
+      <nav
+        aria-label="戰報與體檢子分頁"
+        className="no-print flex items-center gap-4 overflow-x-auto border-b border-hairline"
+      >
+        {[
+          { id: 'ledger', label: '雙軌對帳與 CSV' },
+          { id: 'tracking', label: '追蹤與歸因體檢' },
+          { id: 'health', label: '帳號健康評分' },
+        ].map((tab) => {
+          const active = activeSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setActiveSubTab(tab.id as 'ledger' | 'tracking' | 'health')}
+              className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors md:min-h-[38px] ${
+                active
+                  ? 'border-primary text-ink'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {activeSubTab === 'tracking' && (
+        <TrackingAuditPanel
+          tenant={tenant}
+          forbiddenWords={brain.brandVoice.forbiddenWords}
+          leads={leads}
+          adSnapshots={snapshots}
+          isLiveMode={isLiveMode}
+          saving={savingAudit}
+          onSaveAuditChecks={
+            onSaveAuditChecks ??
+            (async () => ({ ok: true, message: '已於本機更新檢核狀態。' }))
+          }
+        />
+      )}
+
+      {activeSubTab === 'health' && (
+        <AccountHealthPanel
+          tenant={tenant}
+          auditSnapshots={auditSnapshots}
+          isLiveMode={isLiveMode}
+          saving={savingAudit}
+          onSaveAuditChecks={
+            onSaveAuditChecks ??
+            (async () => ({ ok: true, message: '已於本機更新檢核狀態。' }))
+          }
+          onCreateAuditSnapshot={
+            onCreateAuditSnapshot ??
+            (async () => ({ ok: true, message: '已於本機建立體檢快照。' }))
+          }
+        />
+      )}
+
+      <div className={activeSubTab === 'ledger' ? 'space-y-6' : 'hidden print:block print:space-y-6'}>
+      {/* Wave 1: Pre-Flight 5-Light Gate Strip */}
+      <PreFlightStrip
+        lights={computePreFlightGate({
+          tenant,
+          forbiddenWords: brain.brandVoice.forbiddenWords,
+          leads,
+          adCampaigns,
+        })}
+        onJumpToTracking={() => setActiveSubTab('tracking')}
+      />
 
       {/* Dual-Track Horizontal Reconciliation Ruler */}
       <section aria-label="雙軌對帳差額尺" className="sp-card p-5">
@@ -1119,6 +1256,12 @@ export function RealReportView({
           {roas.actionAdvice}
         </div>
       </section>
+      </div>
+      {!isExpertView && (
+        <p className="no-print text-center text-[11px] text-ink-subtle">
+          需要檢視資料來源浮水印、追蹤門檻明細與排除紀錄？可於頂部切換「專家稽核」。
+        </p>
+      )}
     </div>
   );
 }

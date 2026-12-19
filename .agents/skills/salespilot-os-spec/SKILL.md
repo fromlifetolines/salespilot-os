@@ -20,6 +20,11 @@ metadata:
   1. `leads` 表的 `deal_*` 欄位（`deal_status`、`deal_value`、`deal_currency`、`lost_reason`、`deal_closed_at`、`deal_updated_at`）與 `snooze_until` 由**網頁人工操作擁有**；Make #1 後續任何 UPSERT **禁止覆蓋**上述欄位。
   2. 戰報必須明確區分「**平台歸因帳（CSV 快照）**」與「**CRM 實收帳（`leads` 標記 `won`）**」，嚴禁直接相加成為雙倍營收。
   3. 原始 CSV 僅於瀏覽器端解析清洗，不保存原始檔與任何個資至雲端；`ad_performance_snapshots` 採 append-only 歷史快照並以 `(tenant_key, file_hash)` 阻擋重複上傳。
+- **波次 1 專業防彈層硬性契約**：
+  1. 任何健康分數或追蹤體檢，無法自動讀取的外部平台項目預設一律為 `unverified（待檢測）`，禁止預設綠燈給分。
+  2. 採「檢核覆蓋率」把關：已核對權重佔比 `< 50%` 時，總分欄位必須回傳 `null` 並顯示「覆蓋率不足，暫不計總分」。
+  3. Make #1 後續任何 UPSERT 亦**禁止覆蓋** `tenants.industry_key` 與 `tenants.audit_checks`。
+  4. `audit_snapshots` 採 append-only 稽核設計，僅開放 `authenticated` 且具租戶存取權帳號執行 `SELECT` / `INSERT`。
 
 ## 2. 既定技術分工（不可任意推翻）
 - **前端介面（GitHub Pages 靜態 SPA）**：React + TypeScript + Vite + Tailwind CSS v3.4，採 Hash 路由（`#/brain`、`#/command`、`#/ads`、`#/reports`、`#/admin`）。
@@ -38,7 +43,8 @@ metadata:
 5. **支柱 4｜多客戶量產（`代理商管理中心`）**（約 85%）：`tenant_members` RLS 隔離、多客戶切換與 3 分鐘新增客戶精靈。缺口：客戶健康度預警（如 14 天未登入或進線驟降）。
 
 ## 4. 多租戶資料庫 Schema（Supabase）
-- `tenants`：`id`、`tenant_key`（唯一隔離鍵，具 `UNIQUE` / `PK` 約束）、`name`、`industry`、`compliance_level`、`company_brain` (jsonb)、`routing_config` (jsonb)、`unit_economics` (jsonb)、`line_channel_status`、`kill_switch`、`created_at`。
+- `tenants`：`id`、`tenant_key`（唯一隔離鍵，具 `UNIQUE` / `PK` 約束）、`name`、`industry`、`industry_key`、`compliance_level`、`company_brain` (jsonb)、`routing_config` (jsonb)、`unit_economics` (jsonb)、`audit_checks` (jsonb)、`line_channel_status`、`kill_switch`、`created_at`。
+- `audit_snapshots`：`id`、`tenant_key`、`audit_type`（`'tracking' | 'google_ads' | 'meta_ads' | 'combined'`）、`verified_score`、`coverage_pct`、`pass_count`、`warn_count`、`fail_count`、`unverified_count`、`payload` (jsonb)、`created_by`、`created_at`（Append-only）。
 - `tenant_members`：`id`、`user_id`（參照 `auth.users`）、`tenant_key`、`role`（`'owner' | 'admin'`）、`created_at`。
 - `leads`：`id`、`tenant_key`、`line_user_id`、`name`、`email`、`last_message`、`intent_level`、`pdpa_consent_at`、`deal_status`、`deal_value`、`deal_currency`、`lost_reason`、`deal_closed_at`、`deal_updated_at`、`last_customer_message_at`、`snooze_until`、Phase 5 歸因預留欄位（`utm_*`、`gclid`、`fbclid`、`event_id`、`consent_marketing`）、`created_at`。
 - `approval_tasks`：`id`、`tenant_key`、`line_user_id`、`reply_token`、`channel`、`customer_message`、`ai_draft`、`status`、`sent_at`、`created_at`。

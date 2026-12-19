@@ -10,6 +10,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
+import { getIndustryTemplate } from '../../data/industryTemplates';
 import {
   AD_GOAL_LABELS,
   AD_PLATFORM_META,
@@ -49,6 +50,7 @@ export function AdArsenalView({
   const { tenant, brain } = bundle;
   const savedCampaigns = bundle.adCampaigns ?? [];
   const hasEdgeInvoker = Boolean(isLiveMode && onInvokeEdgeFunction);
+  const industryTemplate = getIndustryTemplate(tenant.industryKey);
 
   const [platform, setPlatform] = useState<AdPlatform>('meta_fb_ig');
   const [goal, setGoal] = useState<AdGoal>('lead_inquiry');
@@ -294,7 +296,7 @@ export function AdArsenalView({
                 required
                 value={offerLine}
                 onChange={(e) => setOfferLine(e.target.value)}
-                placeholder="例如：月底前預約免費諮詢，提供專屬方案評估"
+                placeholder={industryTemplate.adOfferPlaceholder}
                 className="w-full rounded-sm border border-hairline-strong bg-canvas p-3 text-[16px] leading-relaxed text-ink md:text-[13px]"
               />
             </div>
