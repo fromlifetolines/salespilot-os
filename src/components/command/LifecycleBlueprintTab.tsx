@@ -7,6 +7,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useViewMode } from '../../contexts/ViewModeContext';
+import { AutomationSafetyPanel } from './AutomationSafetyPanel';
 import {
   buildLifecycleSequencePrompt,
   createEmptyLifecycleConfig,
@@ -593,6 +594,8 @@ export function LifecycleBlueprintTab({
               </div>
             </section>
           </div>
+
+          <AutomationSafetyPanel tenantKey={tenantKey} dataMode={dataMode} />
         </>
       )}
     </div>

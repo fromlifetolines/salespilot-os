@@ -226,7 +226,7 @@ CREATE INDEX IF NOT EXISTS idx_touch_logs_cap_lookup
   WHERE status IN ('sending', 'sent');
 
 -- Read-only for authenticated users; all inserts/locks/updates are server-side via service_role (Wave 6B Edge Function)
-REVOKE ALL ON public.lead_touch_logs FROM PUBLIC, anon;
+REVOKE ALL ON public.lead_touch_logs FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.lead_touch_logs TO authenticated;
 GRANT ALL ON public.lead_touch_logs TO service_role;
 ALTER TABLE public.lead_touch_logs ENABLE ROW LEVEL SECURITY;

@@ -252,6 +252,19 @@ export function TrackingHealthTab({
         </span>
       </div>
 
+      {/* Wave 6B Backend Auto-Relay Honest Status Card */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-dashed border-hairline-strong bg-canvas px-4 py-3 text-[12px]">
+        <div className="min-w-0">
+          <div className="font-semibold text-ink">後端自動回傳狀態</div>
+          <div className="mt-0.5 text-ink-muted">
+            後端秘鑰未設定 · 尚未自動回傳（待波次 6B 部署 Edge Function 並完成煙霧測試後啟用）
+          </div>
+        </div>
+        <span className="sp-badge shrink-0 border border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning">
+          DRY_RUN 待機中
+        </span>
+      </div>
+
       {/* Summary Counts */}
       <div className="grid grid-cols-3 gap-3">
         {[
