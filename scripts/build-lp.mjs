@@ -204,11 +204,18 @@ function renderCaptureSlot(slotKey, prefix) {
   if (!slot) return '';
   const srcFile = path.join(CAPTURES_SRC_DIR, slot.file);
   if (fs.existsSync(srcFile)) {
-    const loadingAttr = slot.eager ? '' : ' loading="lazy" decoding="async"';
+    const loadingAttr = slot.eager
+      ? ' loading="eager" fetchpriority="high"'
+      : ' loading="lazy" decoding="async"';
     return `
       <figure class="capture-frame">
-        <img src="${prefix}assets/captures/${esc(slot.file)}" alt="${esc(slot.title)}" width="1920" height="1080"${loadingAttr} />
-        <figcaption>${esc(slot.title)}</figcaption>
+        <button type="button" class="shot-trigger" aria-haspopup="dialog" aria-label="放大檢視：${esc(slot.title)}">
+          <img src="${prefix}assets/captures/${esc(slot.file)}" alt="${esc(slot.title)}" width="1920" height="1080"${loadingAttr} />
+        </button>
+        <figcaption class="capture-caption">
+          <span>${esc(slot.title)}</span>
+          <span class="capture-zoom-hint">點擊放大檢視</span>
+        </figcaption>
       </figure>`;
   }
   return `
@@ -224,7 +231,8 @@ function buildSharedStyles() {
   return `
     :root { --canvas:#FFFFFF; --surface:#FAFAFA; --surface2:#F4F4F5; --line:#E4E4E7; --line-strong:#D4D4D8; --ink:#09090B; --muted:#52525B; --subtle:#71717A; --ok:#16A34A; --warn:#D97706; --risk:#DC2626; }
     * { box-sizing:border-box; }
-    html { font-family:Inter,"Noto Sans TC","PingFang TC",system-ui,sans-serif; background:var(--surface); color:var(--ink); }
+    html { font-family:Inter,"Noto Sans TC","PingFang TC",system-ui,sans-serif; background:var(--surface); color:var(--ink); scrollbar-gutter:stable; }
+    html:has(dialog[open]) { overflow:hidden; }
     body { margin:0; line-height:1.65; font-size:15px; background:var(--surface); color:var(--ink); }
     a:focus-visible, button:focus-visible, summary:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:4px; }
     .mono { font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,monospace; font-variant-numeric:tabular-nums; }
@@ -274,8 +282,44 @@ function buildSharedStyles() {
     .draft-banner { border:1px solid var(--line-strong); background:var(--surface2); border-radius:4px; padding:12px 16px; font-size:13px; color:var(--ink); margin-bottom:24px; }
     .honest-note { border:1px solid var(--line); background:var(--canvas); border-radius:4px; padding:14px 16px; font-size:13px; color:var(--muted); margin-top:20px; }
     .capture-frame { margin:20px 0 0; border:1px solid var(--line); border-radius:4px; background:var(--canvas); overflow:hidden; }
-    .capture-frame img { display:block; width:100%; height:auto; aspect-ratio:16 / 9; object-fit:cover; background:var(--surface2); }
-    .capture-frame figcaption { padding:10px 14px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); }
+    .shot-trigger { display:block; width:100%; padding:0; margin:0; border:0; background:transparent; cursor:zoom-in; text-align:left; border-radius:0; }
+    .shot-trigger:focus-visible { outline:2px solid var(--ink); outline-offset:-2px; border-radius:0; }
+    .capture-frame img { display:block; width:100%; height:auto; aspect-ratio:16 / 9; object-fit:contain; background:var(--surface); }
+    .capture-caption { padding:10px 14px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .capture-zoom-hint { font-size:11px; color:var(--subtle); white-space:nowrap; }
+    dialog.lightbox-dialog { width:100vw; height:100dvh; max-width:none; max-height:none; padding:24px; margin:0; border:0; background:transparent; overscroll-behavior:contain; overflow:hidden; }
+    dialog.lightbox-dialog[open] { display:flex; align-items:center; justify-content:center; animation:lbFadeIn 180ms cubic-bezier(0.22,1,0.36,1) both; }
+    dialog.lightbox-dialog::backdrop { background:rgba(9,9,11,0.86); }
+    .lightbox-frame { width:min(1480px, 100%); max-height:100%; display:flex; flex-direction:column; background:#171717; border:1px solid rgba(255,255,255,0.12); border-radius:6px; overflow:hidden; color:#FAFAFA; animation:lbScaleIn 180ms cubic-bezier(0.22,1,0.36,1) both; }
+    .lightbox-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.12); flex-wrap:wrap; }
+    .lightbox-meta { min-width:0; display:flex; flex-direction:column; gap:2px; }
+    .lightbox-title { font-size:13px; font-weight:600; color:#FFFFFF; }
+    .lightbox-sub { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:11px; color:#A1A1AA; }
+    .lightbox-badge { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-variant-numeric:tabular-nums; font-size:11px; color:#D4D4D8; border:1px solid rgba(255,255,255,0.18); padding:1px 6px; border-radius:3px; }
+    .lightbox-actions { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+    .lb-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:44px; min-height:44px; padding:0 12px; border:1px solid rgba(255,255,255,0.18); border-radius:4px; background:rgba(255,255,255,0.06); color:#FFFFFF; font-size:12px; font-weight:500; cursor:pointer; white-space:nowrap; font-family:inherit; }
+    .lb-btn:focus-visible { outline:2px solid #FFFFFF; outline-offset:2px; }
+    .lb-btn[aria-pressed="true"] { background:#FFFFFF; color:#09090B; border-color:#FFFFFF; }
+    .lb-kbd { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; padding:1px 5px; border:1px solid rgba(255,255,255,0.22); border-radius:3px; color:#D4D4D8; }
+    .lightbox-stage { flex:1; min-height:0; overflow:auto; display:flex; align-items:center; justify-content:center; padding:12px; background:#171717; overscroll-behavior:contain; color-scheme:dark; }
+    .lightbox-stage img { display:block; max-width:100%; max-height:calc(100dvh - 170px); width:auto; height:auto; object-fit:contain; }
+    .lightbox-stage[data-zoom="actual"] { align-items:flex-start; justify-content:flex-start; }
+    .lightbox-stage[data-zoom="actual"] img { width:1920px; height:1080px; max-width:none; max-height:none; }
+    @keyframes lbFadeIn { from { opacity:0; } to { opacity:1; } }
+    @keyframes lbScaleIn { from { opacity:0; transform:scale(0.985); } to { opacity:1; transform:scale(1); } }
+    @media (hover: hover) {
+      .lb-btn:hover { background:rgba(255,255,255,0.14); }
+      .lb-btn[aria-pressed="true"]:hover { background:#E4E4E7; color:#09090B; }
+      .shot-trigger:hover { opacity:0.96; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      dialog.lightbox-dialog[open], .lightbox-frame { animation:none !important; }
+    }
+    @media (max-width:767px) {
+      dialog.lightbox-dialog { padding:10px; }
+      .lightbox-stage { padding:8px; }
+      .lb-kbd { display:none; }
+    }
     .capture-placeholder { margin-top:20px; border:1px dashed var(--line-strong); border-radius:4px; background:var(--surface); aspect-ratio:16 / 9; display:flex; align-items:center; justify-content:center; padding:20px; }
     .capture-placeholder-inner { text-align:center; display:flex; flex-direction:column; gap:6px; }
     .capture-spec { font-size:11px; color:var(--subtle); letter-spacing:0.06em; text-transform:uppercase; }
@@ -456,6 +500,97 @@ function renderPage({
       </div>
     </div>
   </footer>
+  <dialog id="sp-lightbox" class="lightbox-dialog" aria-labelledby="sp-lightbox-title">
+    <div class="lightbox-frame">
+      <div class="lightbox-bar">
+        <div class="lightbox-meta">
+          <div id="sp-lightbox-title" class="lightbox-title"></div>
+          <div class="lightbox-sub">
+            <span>DEMO 範例畫面 · 非真實客戶資料</span>
+            <span class="lightbox-badge">1920×1080</span>
+          </div>
+        </div>
+        <div class="lightbox-actions">
+          <button type="button" id="sp-lightbox-zoom" class="lb-btn" aria-pressed="false">1:1 原寸</button>
+          <button type="button" id="sp-lightbox-close" class="lb-btn" aria-label="關閉放大檢視">
+            <span>關閉</span>
+            <span class="lb-kbd">Esc</span>
+          </button>
+        </div>
+      </div>
+      <div id="sp-lightbox-stage" class="lightbox-stage" data-zoom="fit">
+        <img id="sp-lightbox-img" alt="" width="1920" height="1080" />
+      </div>
+    </div>
+  </dialog>
+  <script>
+    (function () {
+      var dialog = document.getElementById('sp-lightbox');
+      var imgEl = document.getElementById('sp-lightbox-img');
+      var titleEl = document.getElementById('sp-lightbox-title');
+      var stageEl = document.getElementById('sp-lightbox-stage');
+      var zoomBtn = document.getElementById('sp-lightbox-zoom');
+      var closeBtn = document.getElementById('sp-lightbox-close');
+      if (!dialog || typeof dialog.showModal !== 'function' || !imgEl || !titleEl || !stageEl || !zoomBtn || !closeBtn) return;
+
+      var lastTrigger = null;
+      var pointerDownOnBackdrop = false;
+
+      function setZoomMode(actual) {
+        stageEl.setAttribute('data-zoom', actual ? 'actual' : 'fit');
+        zoomBtn.setAttribute('aria-pressed', actual ? 'true' : 'false');
+        zoomBtn.textContent = actual ? '符合視窗' : '1:1 原寸';
+        stageEl.scrollTop = 0;
+        stageEl.scrollLeft = 0;
+      }
+
+      document.addEventListener('click', function (evt) {
+        var btn = evt.target && evt.target.closest ? evt.target.closest('.shot-trigger') : null;
+        if (!btn) return;
+        var thumb = btn.querySelector('img');
+        if (!thumb) return;
+        var relSrc = thumb.getAttribute('src');
+        if (!relSrc) return;
+        lastTrigger = btn;
+        imgEl.setAttribute('src', relSrc);
+        imgEl.setAttribute('alt', thumb.getAttribute('alt') || '');
+        titleEl.textContent = thumb.getAttribute('alt') || 'DEMO 畫面檢視';
+        setZoomMode(false);
+        document.documentElement.style.overflow = 'hidden';
+        dialog.showModal();
+      });
+
+      zoomBtn.addEventListener('click', function () {
+        var isActual = stageEl.getAttribute('data-zoom') === 'actual';
+        setZoomMode(!isActual);
+      });
+
+      closeBtn.addEventListener('click', function () {
+        dialog.close();
+      });
+
+      dialog.addEventListener('pointerdown', function (evt) {
+        pointerDownOnBackdrop = evt.target === dialog;
+      });
+
+      dialog.addEventListener('click', function (evt) {
+        if (pointerDownOnBackdrop && evt.target === dialog) {
+          dialog.close();
+        }
+        pointerDownOnBackdrop = false;
+      });
+
+      dialog.addEventListener('close', function () {
+        document.documentElement.style.overflow = '';
+        setZoomMode(false);
+        pointerDownOnBackdrop = false;
+        if (lastTrigger && lastTrigger.isConnected) {
+          lastTrigger.focus();
+        }
+        lastTrigger = null;
+      });
+    })();
+  </script>
 </body>
 </html>
 `;
