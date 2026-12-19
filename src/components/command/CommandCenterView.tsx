@@ -24,6 +24,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useViewMode } from '../../contexts/ViewModeContext';
+import {
+  addDemoTopicTag,
+  buildTopicSlug,
+  loadDemoTopicTags,
+  removeDemoTopicTag,
+  type LeadTopicTag,
+} from '../../lib/attributionCapture';
 import { evaluateOverdue48hLeads } from '../../services/adDiagnostics';
 import { scanComplianceAndTone } from '../../services/complianceEngine';
 import { auditHeadlineAndCreative } from '../../services/headlineAudit';
@@ -67,6 +74,33 @@ interface CommandCenterViewProps {
     tenantKey: string,
   ) => Promise<{ ok: boolean; config: LifecycleConfig | null; error?: string }>;
   onSaveLifecycleConfig?: (config: LifecycleConfig) => Promise<LiveDispatchResult>;
+  onLoadWave6aStatus?: (tenantKey: string) => Promise<{
+    attrSchemaReady: boolean;
+    attrRecords: Record<
+      string,
+      {
+        utmSource?: string;
+        utmMedium?: string;
+        utmCampaign?: string;
+        utmContent?: string;
+        utmTerm?: string;
+        gclid?: string;
+        fbclid?: string;
+        landingPath?: string;
+        referrerUrl?: string;
+        attributionCapturedAt?: string;
+      }
+    >;
+    tagsSchemaReady: boolean;
+    tags: LeadTopicTag[];
+  }>;
+  onAddTopicTag?: (input: {
+    tenantKey: string;
+    leadId: string;
+    topicSlug: string;
+    topicLabel: string;
+  }) => Promise<LiveDispatchResult>;
+  onDeleteTopicTag?: (tagId: string) => Promise<LiveDispatchResult>;
 }
 
 const PIPELINE_STEPS = [
@@ -223,10 +257,36 @@ export function CommandCenterView({
   onApproveTaskAsync,
   onLoadLifecycleConfig,
   onSaveLifecycleConfig,
+  onLoadWave6aStatus,
+  onAddTopicTag,
+  onDeleteTopicTag,
 }: CommandCenterViewProps) {
   const { isExpertView } = useViewMode();
   const { tenant, brain, leads, approvals } = bundle;
   const [activeSubTab, setActiveSubTab] = useState<'queue' | 'lifecycle'>('queue');
+  const [attrSchemaReady, setAttrSchemaReady] = useState<boolean>(dataMode !== 'supabase');
+  const [attrRecords, setAttrRecords] = useState<
+    Record<
+      string,
+      {
+        utmSource?: string;
+        utmMedium?: string;
+        utmCampaign?: string;
+        utmContent?: string;
+        utmTerm?: string;
+        gclid?: string;
+        fbclid?: string;
+        landingPath?: string;
+        referrerUrl?: string;
+        attributionCapturedAt?: string;
+      }
+    >
+  >({});
+  const [tagsSchemaReady, setTagsSchemaReady] = useState<boolean>(dataMode !== 'supabase');
+  const [topicTags, setTopicTags] = useState<LeadTopicTag[]>([]);
+  const [newTagInput, setNewTagInput] = useState('');
+  const [tagNotice, setTagNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [tagBusy, setTagBusy] = useState(false);
 
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? '');
   const [selectedApprovalId, setSelectedApprovalId] = useState<string>(
@@ -259,6 +319,73 @@ export function CommandCenterView({
   const [simRunning, setSimRunning] = useState(false);
   const [simStepIdx, setSimStepIdx] = useState(-1);
   const simTimersRef = useRef<number[]>([]);
+
+  // Load Wave 6A optional attribution & topic tags safely (zero impact on core leads query)
+  const tenantKeyFor6a = tenant.tenantKey ?? tenant.id;
+  const reloadWave6a = useCallback(async () => {
+    if (dataMode !== 'supabase' || !onLoadWave6aStatus) {
+      setAttrSchemaReady(true);
+      setAttrRecords({});
+      setTagsSchemaReady(true);
+      setTopicTags(loadDemoTopicTags(tenantKeyFor6a));
+      return;
+    }
+    const res = await onLoadWave6aStatus(tenantKeyFor6a);
+    setAttrSchemaReady(res.attrSchemaReady);
+    setAttrRecords(res.attrRecords);
+    setTagsSchemaReady(res.tagsSchemaReady);
+    setTopicTags(res.tags);
+  }, [dataMode, onLoadWave6aStatus, tenantKeyFor6a]);
+
+  useEffect(() => {
+    setTagNotice(null);
+    setNewTagInput('');
+    void reloadWave6a();
+  }, [reloadWave6a]);
+
+  const handleAddTag = async (leadId: string) => {
+    const label = newTagInput.trim();
+    if (!label || tagBusy) return;
+    setTagNotice(null);
+    if (dataMode !== 'supabase' || !onAddTopicTag) {
+      const res = addDemoTopicTag(tenantKeyFor6a, leadId, label, 'manual');
+      if (!res.ok) {
+        setTagNotice({ ok: false, text: res.error ?? '新增失敗。' });
+        return;
+      }
+      setTopicTags(res.tags);
+      setNewTagInput('');
+      setTagNotice({ ok: true, text: '已加入本機 DEMO 興趣標籤。' });
+      return;
+    }
+    setTagBusy(true);
+    const res = await onAddTopicTag({
+      tenantKey: tenantKeyFor6a,
+      leadId,
+      topicSlug: buildTopicSlug(label),
+      topicLabel: label.slice(0, 80),
+    });
+    setTagBusy(false);
+    setTagNotice({ ok: res.ok, text: res.message });
+    if (res.ok) {
+      setNewTagInput('');
+      await reloadWave6a();
+    }
+  };
+
+  const handleDeleteTag = async (tagId: string) => {
+    if (tagBusy) return;
+    setTagNotice(null);
+    if (dataMode !== 'supabase' || !onDeleteTopicTag) {
+      setTopicTags(removeDemoTopicTag(tenantKeyFor6a, tagId));
+      return;
+    }
+    setTagBusy(true);
+    const res = await onDeleteTopicTag(tagId);
+    setTagBusy(false);
+    setTagNotice({ ok: res.ok, text: res.message });
+    if (res.ok) await reloadWave6a();
+  };
 
   // Reset selections & subtab when switching tenant or navigating to #/command
   useEffect(() => {
@@ -718,6 +845,14 @@ export function CommandCenterView({
           tenant={tenant}
           brain={brain}
           dataMode={dataMode}
+          sourceSchemaReady={attrSchemaReady}
+          sourceCoveredCount={
+            Object.values(attrRecords).filter(
+              (r) => r.utmSource || r.utmCampaign || r.gclid || r.fbclid,
+            ).length
+          }
+          tagsSchemaReady={tagsSchemaReady}
+          taggedLeadsCount={new Set(topicTags.map((t) => t.leadId)).size}
           loadConfig={
             onLoadLifecycleConfig ??
             (async () => ({ ok: true, config: null }))
@@ -1594,11 +1729,158 @@ export function CommandCenterView({
                     </span>
                   </div>
 
-                  {isExpertView && (
-                    <div className="sp-watermark rounded-xs bg-canvas px-2.5 py-1.5">
-                      ATTR_SLOTS: utm_* / gclid / fbclid（待接通真實來源寫入）
+                  {isExpertView && (() => {
+                    const attr = attrRecords[activeLead.id];
+                    const hasRealAttr = Boolean(
+                      attr &&
+                        (attr.utmSource ||
+                          attr.utmMedium ||
+                          attr.utmCampaign ||
+                          attr.utmContent ||
+                          attr.gclid ||
+                          attr.fbclid),
+                    );
+                    if (dataMode === 'supabase' && !attrSchemaReady) {
+                      return (
+                        <div className="rounded-xs border border-dashed border-hairline-strong bg-canvas px-2.5 py-2 text-[11px] text-ink-subtle">
+                          <div className="mono-metric font-semibold text-ink-muted">ATTR_SLOTS</div>
+                          <div className="mt-0.5">待執行 docs/wave6a-migration.sql 啟用歸因欄位。</div>
+                        </div>
+                      );
+                    }
+                    if (!hasRealAttr) {
+                      return (
+                        <div className="rounded-xs border border-dashed border-hairline-strong bg-canvas px-2.5 py-2 text-[11px] text-ink-subtle">
+                          <div className="mono-metric font-semibold text-ink-muted">ATTR_SLOTS</div>
+                          <div className="mt-0.5">
+                            尚未寫入來源參數（可於 Make #1 選填帶入）
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="mono-metric space-y-1 rounded-xs border border-primary bg-canvas px-2.5 py-2 text-[11px] text-ink">
+                        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                          <span>ATTR_SLOTS · VERIFIED</span>
+                          {attr.attributionCapturedAt && (
+                            <span>{attr.attributionCapturedAt.slice(0, 10)}</span>
+                          )}
+                        </div>
+                        {attr.utmSource && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-ink-subtle">utm_source</span>
+                            <span className="truncate">{attr.utmSource}</span>
+                          </div>
+                        )}
+                        {attr.utmMedium && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-ink-subtle">utm_medium</span>
+                            <span className="truncate">{attr.utmMedium}</span>
+                          </div>
+                        )}
+                        {attr.utmCampaign && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-ink-subtle">utm_campaign</span>
+                            <span className="truncate">{attr.utmCampaign}</span>
+                          </div>
+                        )}
+                        {attr.gclid && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-ink-subtle">gclid</span>
+                            <span className="truncate">{attr.gclid}</span>
+                          </div>
+                        )}
+                        {attr.fbclid && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-ink-subtle">fbclid</span>
+                            <span className="truncate">{attr.fbclid}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Wave 6A Topic Tags */}
+                  <div className="rounded-xs border border-hairline bg-canvas p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-ink">
+                        {isExpertView ? '興趣主題標籤（lead_topic_tags）' : '興趣主題標籤'}
+                      </span>
+                      <span className="mono-metric text-[10px] text-ink-subtle">
+                        {dataMode === 'supabase' && !tagsSchemaReady
+                          ? '待建表'
+                          : dataMode === 'supabase'
+                            ? 'LIVE'
+                            : 'DEMO'}
+                      </span>
                     </div>
-                  )}
+
+                    {dataMode === 'supabase' && !tagsSchemaReady ? (
+                      <p className="mt-1.5 text-[11px] text-ink-subtle">
+                        待執行 docs/wave6a-migration.sql 建立資料表後啟用標籤讀寫。
+                      </p>
+                    ) : (
+                      <>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {topicTags
+                            .filter((t) => t.leadId === activeLead.id)
+                            .map((tag) => (
+                              <span
+                                key={tag.id}
+                                className="inline-flex items-center gap-1 rounded-xs border border-hairline-strong bg-surface-1 px-2 py-0.5 text-[11px] text-ink"
+                              >
+                                <span>{tag.topicLabel}</span>
+                                <button
+                                  type="button"
+                                  disabled={tagBusy}
+                                  aria-label={`移除標籤 ${tag.topicLabel}`}
+                                  onClick={() => void handleDeleteTag(tag.id)}
+                                  className="text-ink-subtle hover:text-semantic-error"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          {topicTags.filter((t) => t.leadId === activeLead.id).length === 0 && (
+                            <span className="text-[11px] text-ink-subtle">尚未加入標籤</span>
+                          )}
+                        </div>
+                        <div className="mt-2 flex gap-1.5">
+                          <input
+                            type="text"
+                            value={newTagInput}
+                            onChange={(e) => setNewTagInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleAddTag(activeLead.id);
+                              }
+                            }}
+                            placeholder="新增主題，例如：廣告追蹤"
+                            className="min-h-[36px] min-w-0 flex-1 rounded-xs border border-hairline-strong bg-canvas px-2 text-[16px] text-ink placeholder:text-ink-subtle md:min-h-[30px] md:text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={tagBusy || !newTagInput.trim()}
+                            onClick={() => void handleAddTag(activeLead.id)}
+                            className="min-h-[36px] shrink-0 rounded-xs border border-primary bg-primary px-2.5 text-[11px] font-medium text-canvas disabled:opacity-45 md:min-h-[30px]"
+                          >
+                            加入
+                          </button>
+                        </div>
+                        {tagNotice && (
+                          <p
+                            role="status"
+                            className={`mt-1 text-[11px] ${
+                              tagNotice.ok ? 'text-semantic-success' : 'text-semantic-error'
+                            }`}
+                          >
+                            {tagNotice.text}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {dataMode !== 'supabase' &&

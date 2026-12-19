@@ -822,6 +822,55 @@ export function App() {
     [supabaseClient],
   );
 
+  const handleLoadWave6aStatus = useCallback(
+    async (tenantKey: string) => {
+      if (!supabaseClient) {
+        return {
+          attrSchemaReady: true,
+          attrRecords: {},
+          tagsSchemaReady: true,
+          tags: [],
+        };
+      }
+      const [attrRes, tagsRes] = await Promise.all([
+        supabaseClient.fetchLeadAttributionSafe(tenantKey),
+        supabaseClient.fetchLeadTopicTagsSafe(tenantKey),
+      ]);
+      return {
+        attrSchemaReady: attrRes.schemaReady,
+        attrRecords: attrRes.records,
+        tagsSchemaReady: tagsRes.schemaReady,
+        tags: tagsRes.tags,
+      };
+    },
+    [supabaseClient],
+  );
+
+  const handleAddTopicTag = useCallback(
+    async (input: {
+      tenantKey: string;
+      leadId: string;
+      topicSlug: string;
+      topicLabel: string;
+    }): Promise<LiveDispatchResult> => {
+      if (!supabaseClient) {
+        return { ok: false, message: '目前為 DEMO 模式。' };
+      }
+      return supabaseClient.addLeadTopicTagSafe(input);
+    },
+    [supabaseClient],
+  );
+
+  const handleDeleteTopicTag = useCallback(
+    async (tagId: string): Promise<LiveDispatchResult> => {
+      if (!supabaseClient) {
+        return { ok: false, message: '目前為 DEMO 模式。' };
+      }
+      return supabaseClient.deleteLeadTopicTagSafe(tagId);
+    },
+    [supabaseClient],
+  );
+
   // Pillar 4: Agency Admin Wizard handler
   const handleCreateTenant = async (
     payload: CreateTenantWizardPayload,
@@ -891,6 +940,9 @@ export function App() {
             onApproveTaskAsync={handleApproveTaskAsync}
             onLoadLifecycleConfig={handleLoadLifecycleConfig}
             onSaveLifecycleConfig={handleSaveLifecycleConfig}
+            onLoadWave6aStatus={handleLoadWave6aStatus}
+            onAddTopicTag={handleAddTopicTag}
+            onDeleteTopicTag={handleDeleteTopicTag}
           />
         );
       case 'ads':

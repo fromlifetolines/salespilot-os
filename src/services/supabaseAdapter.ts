@@ -4,6 +4,7 @@ import { DEFAULT_UNIT_ECONOMICS } from './adDiagnostics';
 import { normalizeBrandKit, sanitizeLogoDataUrl } from './brandKit';
 import { scanComplianceAndTone } from './complianceEngine';
 import { mergeTrackingConfig } from './trackingHealth';
+import type { LeadTopicTag } from '../lib/attributionCapture';
 import type {
   AdAngleType,
   AdCampaignItem,
@@ -1864,6 +1865,211 @@ export class SupabaseLiveClient {
         ok: false,
         message: '儲存追蹤與歸因健檢失敗，無法連線至 Supabase，請檢查網路狀態後重試。',
       };
+    }
+  }
+
+  private wave6aAttributionSchemaReady: boolean | null = null;
+  private wave6aTagsSchemaReady: boolean | null = null;
+
+  private isSchemaMissingError(status: number, bodyText: string): boolean {
+    if (status !== 400 && status !== 404) return false;
+    return /42703|42P01|PGRST204|PGRST205|does not exist|schema cache/i.test(bodyText);
+  }
+
+  /**
+   * Isolated optional query for Wave 6A attribution columns.
+   * NEVER pollutes the core `leads?select=*` query; caches `schemaReady=false` on first 42703/PGRST204 miss.
+   */
+  async fetchLeadAttributionSafe(tenantKey: string): Promise<{
+    schemaReady: boolean;
+    records: Record<
+      string,
+      {
+        utmSource?: string;
+        utmMedium?: string;
+        utmCampaign?: string;
+        utmContent?: string;
+        utmTerm?: string;
+        gclid?: string;
+        fbclid?: string;
+        landingPath?: string;
+        referrerUrl?: string;
+        attributionCapturedAt?: string;
+      }
+    >;
+  }> {
+    if (this.wave6aAttributionSchemaReady === false) {
+      return { schemaReady: false, records: {} };
+    }
+    const endpoint = `${this.config.url}/rest/v1/leads?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}&select=id,utm_source,utm_medium,utm_campaign,utm_content,utm_term,gclid,fbclid,landing_path,referrer_url,attribution_captured_at&limit=100`;
+    try {
+      const res = await fetch(endpoint, { method: 'GET', headers: this.headers });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        if (this.isSchemaMissingError(res.status, errText)) {
+          this.wave6aAttributionSchemaReady = false;
+          return { schemaReady: false, records: {} };
+        }
+        return { schemaReady: true, records: {} };
+      }
+      this.wave6aAttributionSchemaReady = true;
+      const rows = (await res.json().catch(() => [])) as unknown;
+      if (!Array.isArray(rows)) return { schemaReady: true, records: {} };
+      const map: Record<
+        string,
+        {
+          utmSource?: string;
+          utmMedium?: string;
+          utmCampaign?: string;
+          utmContent?: string;
+          utmTerm?: string;
+          gclid?: string;
+          fbclid?: string;
+          landingPath?: string;
+          referrerUrl?: string;
+          attributionCapturedAt?: string;
+        }
+      > = {};
+      for (const raw of rows) {
+        const r = raw as JsonRecord;
+        const id = asString(r.id);
+        if (!id) continue;
+        map[id] = {
+          utmSource: asString(r.utm_source) || undefined,
+          utmMedium: asString(r.utm_medium) || undefined,
+          utmCampaign: asString(r.utm_campaign) || undefined,
+          utmContent: asString(r.utm_content) || undefined,
+          utmTerm: asString(r.utm_term) || undefined,
+          gclid: asString(r.gclid) || undefined,
+          fbclid: asString(r.fbclid) || undefined,
+          landingPath: asString(r.landing_path) || undefined,
+          referrerUrl: asString(r.referrer_url) || undefined,
+          attributionCapturedAt: asString(r.attribution_captured_at) || undefined,
+        };
+      }
+      return { schemaReady: true, records: map };
+    } catch {
+      return { schemaReady: false, records: {} };
+    }
+  }
+
+  async fetchLeadTopicTagsSafe(tenantKey: string): Promise<{
+    schemaReady: boolean;
+    tags: LeadTopicTag[];
+  }> {
+    if (this.wave6aTagsSchemaReady === false) {
+      return { schemaReady: false, tags: [] };
+    }
+    const endpoint = `${this.config.url}/rest/v1/lead_topic_tags?tenant_key=eq.${encodeURIComponent(
+      tenantKey,
+    )}&select=id,tenant_key,lead_id,topic_slug,topic_label,source,created_at&order=created_at.desc&limit=200`;
+    try {
+      const res = await fetch(endpoint, { method: 'GET', headers: this.headers });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        if (this.isSchemaMissingError(res.status, errText)) {
+          this.wave6aTagsSchemaReady = false;
+          return { schemaReady: false, tags: [] };
+        }
+        return { schemaReady: true, tags: [] };
+      }
+      this.wave6aTagsSchemaReady = true;
+      const rows = (await res.json().catch(() => [])) as unknown;
+      if (!Array.isArray(rows)) return { schemaReady: true, tags: [] };
+      const tags: LeadTopicTag[] = rows.map((raw) => {
+        const r = raw as JsonRecord;
+        const src = asString(r.source);
+        return {
+          id: asString(r.id),
+          tenantKey: asString(r.tenant_key) || tenantKey,
+          leadId: asString(r.lead_id),
+          topicSlug: asString(r.topic_slug),
+          topicLabel: asString(r.topic_label),
+          source: src === 'rule' || src === 'form' ? src : 'manual',
+          createdAt: asString(r.created_at) || new Date().toISOString(),
+        };
+      });
+      return { schemaReady: true, tags };
+    } catch {
+      return { schemaReady: false, tags: [] };
+    }
+  }
+
+  async addLeadTopicTagSafe(input: {
+    tenantKey: string;
+    leadId: string;
+    topicSlug: string;
+    topicLabel: string;
+  }): Promise<LiveDispatchResult> {
+    if (this.wave6aTagsSchemaReady === false) {
+      return {
+        ok: false,
+        message: '新增失敗，尚未執行 docs/wave6a-migration.sql 建立 lead_topic_tags 資料表。',
+      };
+    }
+    const leadIdNum = Number(input.leadId);
+    if (!Number.isFinite(leadIdNum)) {
+      return {
+        ok: false,
+        message: '新增失敗，此筆名單識別碼非資料庫 bigint 格式，請同步最新名單後重試。',
+      };
+    }
+    try {
+      const res = await fetch(`${this.config.url}/rest/v1/lead_topic_tags`, {
+        method: 'POST',
+        headers: {
+          ...this.headers,
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({
+          tenant_key: input.tenantKey,
+          lead_id: leadIdNum,
+          topic_slug: input.topicSlug,
+          topic_label: input.topicLabel,
+          source: 'manual',
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        if (this.isSchemaMissingError(res.status, errText)) {
+          this.wave6aTagsSchemaReady = false;
+        }
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `新增興趣標籤失敗（${res.status}），請確認已執行 docs/wave6a-migration.sql 且未重複新增相同標籤。`,
+        };
+      }
+      return { ok: true, httpStatus: res.status, message: '已新增興趣標籤。' };
+    } catch {
+      return { ok: false, message: '新增興趣標籤失敗，無法連線至 Supabase。' };
+    }
+  }
+
+  async deleteLeadTopicTagSafe(tagId: string): Promise<LiveDispatchResult> {
+    if (this.wave6aTagsSchemaReady === false) {
+      return {
+        ok: false,
+        message: '刪除失敗，尚未執行 docs/wave6a-migration.sql 建立 lead_topic_tags 資料表。',
+      };
+    }
+    try {
+      const res = await fetch(
+        `${this.config.url}/rest/v1/lead_topic_tags?id=eq.${encodeURIComponent(tagId)}`,
+        { method: 'DELETE', headers: this.headers },
+      );
+      if (!res.ok) {
+        return {
+          ok: false,
+          httpStatus: res.status,
+          message: `移除興趣標籤失敗（${res.status}），請確認網路狀態與帳號權限後重試。`,
+        };
+      }
+      return { ok: true, httpStatus: res.status, message: '已移除興趣標籤。' };
+    } catch {
+      return { ok: false, message: '移除興趣標籤失敗，無法連線至 Supabase。' };
     }
   }
 }

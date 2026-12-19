@@ -23,6 +23,10 @@ interface LifecycleBlueprintTabProps {
   tenant: Tenant;
   brain: CompanyBrain;
   dataMode: 'mock' | 'supabase';
+  sourceSchemaReady?: boolean;
+  sourceCoveredCount?: number;
+  tagsSchemaReady?: boolean;
+  taggedLeadsCount?: number;
   loadConfig: (
     tenantKey: string,
   ) => Promise<{ ok: boolean; config: LifecycleConfig | null; error?: string }>;
@@ -33,6 +37,10 @@ export function LifecycleBlueprintTab({
   tenant,
   brain,
   dataMode,
+  sourceSchemaReady = true,
+  sourceCoveredCount = 0,
+  tagsSchemaReady = true,
+  taggedLeadsCount = 0,
   loadConfig,
   saveConfig,
 }: LifecycleBlueprintTabProps) {
@@ -415,7 +423,40 @@ export function LifecycleBlueprintTab({
               </p>
             </div>
             <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-              {LIFECYCLE_BLUEPRINTS.segmentationDimensions.map((dim) => (
+              {LIFECYCLE_BLUEPRINTS.segmentationDimensions.map((dim) => {
+                let badgeLabel = isExpertView
+                  ? dim.statusLabel
+                  : dim.status === 'live'
+                    ? '可使用'
+                    : '後續補齊';
+                let badgeTone =
+                  dim.status === 'live'
+                    ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
+                    : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning';
+
+                if (dim.id === 'source') {
+                  if (dataMode === 'supabase' && !sourceSchemaReady) {
+                    badgeLabel = '待執行 6A 建表腳本';
+                  } else if (sourceCoveredCount > 0) {
+                    badgeLabel = `已覆蓋 ${sourceCoveredCount} 筆`;
+                    badgeTone =
+                      'border-semantic-success/30 bg-semantic-success-bg text-semantic-success';
+                  } else {
+                    badgeLabel = isExpertView ? '欄位就緒 · 待接通寫入' : '待接通寫入';
+                  }
+                } else if (dim.id === 'topic_interest') {
+                  if (dataMode === 'supabase' && !tagsSchemaReady) {
+                    badgeLabel = '待執行 6A 建表腳本';
+                  } else if (taggedLeadsCount > 0) {
+                    badgeLabel = `已標記 ${taggedLeadsCount} 筆`;
+                    badgeTone =
+                      'border-semantic-success/30 bg-semantic-success-bg text-semantic-success';
+                  } else {
+                    badgeLabel = isExpertView ? '欄位就緒 · 待接通寫入' : '可使用（0 筆）';
+                  }
+                }
+
+                return (
                 <article
                   key={dim.id}
                   className="flex flex-col justify-between gap-2.5 rounded-md border border-hairline bg-canvas p-3.5"
@@ -423,18 +464,8 @@ export function LifecycleBlueprintTab({
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-[13px] font-semibold text-ink">{dim.label}</h4>
-                      <span
-                        className={`sp-badge border text-[11px] ${
-                          dim.status === 'live'
-                            ? 'border-semantic-success/30 bg-semantic-success-bg text-semantic-success'
-                            : 'border-semantic-warning/30 bg-semantic-warning-bg text-semantic-warning'
-                        }`}
-                      >
-                        {isExpertView
-                          ? dim.statusLabel
-                          : dim.status === 'live'
-                            ? '可使用'
-                            : '後續補齊'}
+                      <span className={`sp-badge border text-[11px] ${badgeTone}`}>
+                        {badgeLabel}
                       </span>
                     </div>
                     <p className="mt-1 text-[12px] text-ink-muted">{dim.bossDefinition}</p>
@@ -467,7 +498,8 @@ export function LifecycleBlueprintTab({
                     />
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </section>
 

@@ -193,7 +193,7 @@
         "LINE 自動回覆與省費",
         "品牌視覺與內容合規"
       ],
-      "fieldMapping": "tags.topic_interest (planned JSONB / join table)",
+      "fieldMapping": "public.lead_topic_tags (tenant_key, lead_id, topic_slug, topic_label, source)",
       "status": "planned",
       "statusLabel": "規劃中（尚未建表）"
     },
